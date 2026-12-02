@@ -2,7 +2,7 @@
 
 `ChromeWrapper`, `SpecialPageWrapper`, `PlainWrapper`, `MobileWrapper`.
 Each is a layout shell with one concern. Compose by nesting — there is no
-chrome-bundled convenience wrapper. **`ArticleLive`**, **`ArticleSnapshot`**, and **`ArticleCustom`**
+chrome-bundled convenience wrapper. **`ArticleLive`** and **`ArticleCustom`**
 (reader surfaces) live in [`article.md`](article.md).
 
 ## Defaults, props, and slots
@@ -24,9 +24,8 @@ Components **emit** that class from their templates — you pass a **prop** or
 | -------------------- | ------------------------------------------------------------------------------------------------------------------------------------ | ----------------------------------------------- | ---------------------------------------------------------------------------------------------------------------------------- |
 | `PlainWrapper`       | `heading?`                                                                                                                           | `#heading`                                      | Omit both when there is no primary title                                                                                     |
 | `ArticleWrapper`     | `title?`, **`header?`**, **`languagesCount?`**, **`lang?`, `dir?`**, … chrome only                                                   | **default**                                     | Always **`ArticleHeader`**; **`ArticleRenderer`** (or bespoke markup) in **default**.                                        |
-| `ArticleRenderer`    | **`lang?`/`dir?`/`skin?`/`theme?`**                                                                                                  | **default**                                     | **`.article-content`** + **`.mw-parser-output`** + keyed slot root; **`ArticleLive`** / **`ArticleSnapshot`** gate mounting. |
+| `ArticleRenderer`    | **`lang?`/`dir?`/`skin?`/`theme?`**                                                                                                  | **default**                                     | **`.article-content`** + **`.mw-parser-output`** + keyed slot root; **`ArticleLive`** gates mounting. |
 | `ArticleLive`        | **`article`** (REST title) + chrome keys (same **`ArticleWrapper`**) + **`host`**                                                    | **default** → **`ArticleRenderer`**             | Fetches **`page/html`**; progress/errors ship in **default** before **`ArticleRenderer`**.                                   |
-| `ArticleSnapshot`    | **`article`** + chrome (**no **`host\*\*)                                                                                            | **default** → **`ArticleRenderer`**             | Snapshot HTML; **`Cdx`** load/error UI **default** before **`ArticleRenderer`**.                                             |
 | `ArticleCustom`      | **`title?`**, **`header?`**, **`languagesCount?`**, **`lang`**, **`dir`**, **`skin`**, **`theme`** (no **`article`**, no **`host`**) | **default** → **`ArticleRenderer`**             | Hand-authored parser body only.                                                                                              |
 | `SpecialPageWrapper` | `title?` (`null` hides default **`h1`** unless `#title`); `#header` replaces cluster                                                 | `title` / `#title` (inner), `#header` (cluster) | Scoped special-page title typography (not **`mw-first-heading`**)                                                            |
 
@@ -56,11 +55,12 @@ footer mock last-edited chrome, username, and header logo / nav-tool configurati
 | `taglineSrc`        | `string`                | `undefined`      | Forwarded to **`ChromeHeader`** — desktop tagline image under the wordmark                                                                                                                                          |
 | `mobileWordmarkSrc` | `string`                | `undefined`      | Forwarded to **`ChromeHeader`** — Minerva bar wordmark; defaults to **`wordmarkSrc`** then EN constant                                                                                                              |
 | `navTools`          | `ChromeNavTool[]`       | full desktop set | Forwarded to **`ChromeHeader`** — which mocked Vector tool icons appear (**desktop**); **`#nav`** still replaces the cluster                                                                                        |
+| `prototypingSettings` | `boolean`             | `true`           | Forwarded to **`ChromeHeader`**: when **`true`**, default appearance/user tools open prototyping popovers and wordmarks link to the **Main Page**; when **`false`**, mock-only tools and static wordmarks                                                                                  |
 
-`ChromeNavTool` literals: `'appearance' \| 'notifications' \| 'notices' \| 'watchlist' \| 'user'` (see `src/components/chrome/headerNavTools.ts`).
+`ChromeNavTool` literals: `'appearance' \| 'notifications' \| 'notices' \| 'bookmarks' \| 'watchlist' \| 'user'` (see `src/components/chrome/headerNavTools.ts`). When **`prototypingSettings`** and logged in, **`appearance`** opens web appearance settings (Color + Web skin); **`user`** opens mock user settings (avatar + chevron on desktop). Other tools stay mock-only. The prototype gallery home page (`src/prototypes/index.vue`) also exposes appearance, user, and Codex build settings in its toolbar.
 
 `lang` and `dir` are the usual top-of-tree handles: primitives inside don't need their
-own `lang` prop because the value is inherited via the DOM. **`ArticleLive`**, **`ArticleSnapshot`**, and **`ArticleCustom`** also accept
+own `lang` prop because the value is inherited via the DOM. **`ArticleLive`** and **`ArticleCustom`** also accept
 `lang` / `dir` when you need them on the article subtree only.
 
 ### Slots
@@ -117,7 +117,7 @@ Regions appear when **`actions`** is true **or** the matching **slot** is suppli
 | Slot       | Use for                                                                                                                                                                                          |
 | ---------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
 | default    | Page body                                                                                                                                                                                        |
-| `#header`  | Replaces the **title cluster** on the left (default: scoped **`h1`** + **`#title`** / **`title`** inner). Unrelated to **`ChromeWrapper`'s **`#header`** slot (whole site **`ChromeHeader`\*\*). |
+| `#header`  | Replaces the **title cluster** on the left (default: scoped **`h1`** + **`#title`** / **`title`** inner). Unrelated to **`ChromeWrapper`**'s **`#header`** slot (whole site **`ChromeHeader`**). |
 | `#title`   | Replaces inner content of the default **`h1`** (not used when **`#header`** replaces the cluster).                                                                                               |
 | `#help`    | Right side of the title row (**overrides** default Help link; still **desktop**-only in the default skin)                                                                                        |
 | `#actions` | Secondary toolbar beside `#help`                                                                                                                                                                 |
@@ -147,7 +147,10 @@ Minimal shell — a **centred column** (`max-width: 45rem`) with horizontal
 padding. **No Wikipedia chrome**, no article columns. Matches FakeMediaWiki’s
 **Component** wrapper (bare prototype surface).
 
-The **home gallery** (`src/prototypes/index.vue`) uses `PlainWrapper`.
+The **home gallery** (`src/prototypes/index.vue`) uses `PlainWrapper`. Each card
+is a `CdxCard` whose title and description come from route `meta` set in
+`definePage`. See [`protowiki-create-prototype` → `gallery-meta.md`](../../protowiki-create-prototype/references/gallery-meta.md)
+for `category`, `order`, `hidden`, `spotlight`, and the human-written copy rule.
 
 ### Props
 
@@ -226,7 +229,7 @@ one bundled columns, which one was a presentation device.
 The current set covers:
 
 - chrome (`ChromeWrapper`)
-- article reader surface (`ArticleLive` / `ArticleSnapshot` / `ArticleCustom`; see [`article.md`](article.md))
+- article reader surface (`ArticleLive` / `ArticleCustom`; see [`article.md`](article.md))
 - special-page shell (`SpecialPageWrapper`)
 - newcomer homepage grid (`Dashboard` + `DashboardModule`; see [`dashboard.md`](dashboard.md) and **`src/prototypes/template-homepage/`**)
 - plain centred column (`PlainWrapper`)

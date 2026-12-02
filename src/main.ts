@@ -11,9 +11,8 @@ import './styles/wiki-skins/minerva.css'
 import './styles/wiki-skins/mobile-wiki-overrides.css'
 import './styles/dark.css'
 
-import { initTheming } from './theme'
-
-import '@/composables/useConfig'
+import { bootAppearance, mergedLocationQuery, wireAppearanceRouter } from '@/appearance'
+import { loadCodexBuildInfoForDev } from '@/codex-build'
 
 /** Path under `import.meta.env.BASE_URL` (e.g. `/template-chrome`). */
 function githubPagesSubpathAfterBase(baseUrl: string): string | null {
@@ -29,28 +28,41 @@ function githubPagesSubpathAfterBase(baseUrl: string): string | null {
 }
 
 /**
- * After gh-pages-restore.js updates the URL, ensure Vue Router matches the deep
- * path (replaceState alone is not always enough on first paint).
+ * On a GitHub Pages deep link (served via 404.html), ensure Vue Router matches
+ * the deep path on first paint.
  */
 function syncGithubPagesPreviewRoute(router: ReturnType<typeof createRouter>): void {
   const subPath = githubPagesSubpathAfterBase(import.meta.env.BASE_URL)
   if (!subPath) {
     return
   }
-  void router.replace(subPath)
+  void router.replace({
+    path: subPath,
+    query: mergedLocationQuery(router.currentRoute.value.query),
+    hash: window.location.hash,
+  })
 }
 
-initTheming()
+async function bootstrap(): Promise<void> {
+  if (import.meta.env.DEV) {
+    await loadCodexBuildInfoForDev()
+  }
 
-const router = createRouter({
-  history: createWebHistory(import.meta.env.BASE_URL),
-  routes,
-})
+  bootAppearance()
 
-syncGithubPagesPreviewRoute(router)
+  const router = createRouter({
+    history: createWebHistory(import.meta.env.BASE_URL),
+    routes,
+  })
 
-if (import.meta.hot) {
-  handleHotUpdate(router)
+  wireAppearanceRouter(router)
+  syncGithubPagesPreviewRoute(router)
+
+  if (import.meta.hot) {
+    handleHotUpdate(router)
+  }
+
+  createApp(App).use(router).mount('#app')
 }
 
-createApp(App).use(router).mount('#app')
+void bootstrap()

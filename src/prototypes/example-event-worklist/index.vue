@@ -10,16 +10,19 @@ import {
   CdxTabs,
   CdxTextArea,
 } from '@wikimedia/codex'
-import { cdxIconAdd, cdxIconClock, cdxIconTrash } from '@wikimedia/codex-icons'
+import { cdxIconAdd, cdxIconCalendar, cdxIconClock, cdxIconTrash } from '@wikimedia/codex-icons'
 
 import ChromeWrapper from '@/components/chrome/ChromeWrapper.vue'
 import SpecialPageWrapper from '@/components/SpecialPageWrapper.vue'
 
 definePage({
   meta: {
-    title: 'Example: Event worklist',
-    description: 'Mobile event page with tabs — add articles and browse the worklist.',
-    group: 'templates',
+    title: 'Event worklist',
+    description: 'Prototype for an event worklist page, intended for mobile.',
+    category: 'example',
+    platform: 'web',
+    order: 4,
+    icon: cdxIconCalendar,
   },
 })
 

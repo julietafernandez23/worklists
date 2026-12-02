@@ -1,6 +1,14 @@
 <script setup lang="ts">
-import { computed, inject, onMounted, onUnmounted, ref, useSlots, watch } from 'vue'
-import { CdxButton, CdxIcon, CdxPopover, CdxTextInput } from '@wikimedia/codex'
+import { computed, inject, ref, watch } from 'vue'
+import { RouterLink, useRoute } from 'vue-router'
+import {
+  CdxButton,
+  CdxIcon,
+  CdxPopover,
+  CdxTextInput,
+  CdxToast,
+  CdxToastContainer,
+} from '@wikimedia/codex'
 import {
   cdxIconBookmark,
   cdxIconBookmarkOutline,
@@ -20,7 +28,9 @@ import {
   DEFAULT_ARTICLE_LANGUAGE_LINKS,
   type ArticleLanguageLink,
 } from './shared/articleLanguageLinks'
+import { preservedQueryFromLocationQuery } from '@/appearance/url-query'
 import { useConfig } from '@/composables/useConfig'
+import { normalizeWikiPageTitleInput, pageListContains } from '@/config'
 import { globalSkin, PROTOWIKI_CHROME_SKIN } from '@/theme'
 import type { Skin } from '@/theme'
 
@@ -40,24 +50,53 @@ interface Props {
    * Drives the structural mobile vs desktop layout (icon toolbar vs text actions).
    */
   skin?: Skin
-  /** When true, show a bookmark control instead of the watchlist star. */
-  useBookmarkAction?: boolean
-  /** Whether the current article is bookmarked (bookmark icon filled vs outline). */
-  bookmarked?: boolean
+  /** Which page-action tab is selected (desktop): **`'read'`** or **`'edit'`**. */
+  activeView?: 'read' | 'edit'
+  /**
+   * Main Page header, as production renders it. Desktop: the heading is visually
+   * hidden, with no languages button or tagline, the first tab reads **Main Page**,
+   * and **Edit** is replaced by a non-functional **View source** action. Mobile:
+   * no tabs or toolbar; the heading is hidden logged out and reads “Welcome, Name!”
+   * logged in.
+   */
+  mainPage?: boolean
+  /** When set, save toast links to the web saved-pages template. */
+  savedPagesRoute?: string
 }
 
 const props = withDefaults(defineProps<Props>(), {
   languagesCount: 18,
   skin: undefined,
-  useBookmarkAction: false,
-  bookmarked: false,
+  activeView: 'read',
+  mainPage: false,
+  savedPagesRoute: undefined,
+})
+
+const route = useRoute()
+
+const savedPagesTo = computed(() => {
+  if (!props.savedPagesRoute?.length) return null
+  return {
+    path: props.savedPagesRoute,
+    query: preservedQueryFromLocationQuery(route.query),
+  }
 })
 
 const inheritedSkin = inject(PROTOWIKI_CHROME_SKIN)
 const effectiveSkin = computed<Skin>(() => props.skin ?? inheritedSkin?.value ?? globalSkin.value)
-const { user } = useConfig()
+const { user, displayName, currentUserPageLists, toggleCurrentUserPageInList } = useConfig()
 const isLoggedOut = computed(() => user.value === 'logged-out')
-const slots = useSlots()
+/** Main Page on mobile: no tabs or toolbar, only the heading. */
+const bareMainPage = computed(() => props.mainPage && effectiveSkin.value === 'mobile')
+/** Logged-in Main Page on mobile: the heading is a visible greeting. */
+const greeting = computed(() =>
+  bareMainPage.value && !isLoggedOut.value ? `Welcome, ${displayName.value}!` : undefined,
+)
+
+const languagesButtonLabel = computed(() => {
+  const n = props.languagesCount ?? 18
+  return n === 1 ? '1 language' : `${n} languages`
+})
 
 const emit = defineEmits<{
   talkClick: []
@@ -65,6 +104,7 @@ const emit = defineEmits<{
   readClick: []
   editClick: []
   historyClick: []
+  watchClick: []
   bookmarkClick: []
   downloadClick: []
   moreClick: []
@@ -72,38 +112,33 @@ const emit = defineEmits<{
   languageSettingsClick: []
 }>()
 
-const languagesButtonLabel = computed(() => {
-  const n = props.languagesCount ?? 18
-  return n === 1 ? '1 language' : `${n} languages`
-})
+const pageTitle = computed(() => normalizeWikiPageTitleInput(props.title))
 
-const bookmarkIcon = computed(() =>
-  props.bookmarked ? cdxIconBookmark : cdxIconBookmarkOutline,
+const isWatched = computed(() =>
+  pageListContains(currentUserPageLists.value.watchlist, pageTitle.value),
 )
-
-const bookmarkLabel = computed(() =>
-  props.bookmarked ? 'Remove bookmark' : 'Bookmark article',
+const isBookmarked = computed(() =>
+  pageListContains(currentUserPageLists.value.readingList, pageTitle.value),
 )
+const showSavedToast = ref(false)
 
-const DESKTOP_MIN_WIDTH = 640
-
-const langMenuOpen = ref(false)
-const bookmarkMenuOpen = ref(false)
-const langSearch = ref('')
-const langAnchor = ref<HTMLElement | null>(null)
-const bookmarkAnchor = ref<HTMLElement | null>(null)
-/** Wide viewport: fixed save panel on the right (personal-collections prototype). */
-const bookmarkMenuUsesRail = ref(false)
-
-function syncBookmarkMenuLayout() {
-  if (typeof window === 'undefined') return
-  bookmarkMenuUsesRail.value = window.innerWidth >= DESKTOP_MIN_WIDTH
+function onWatchClick() {
+  toggleCurrentUserPageInList('watchlist', pageTitle.value, { prepend: true })
+  emit('watchClick')
 }
 
-onMounted(() => {
-  syncBookmarkMenuLayout()
-  window.addEventListener('resize', syncBookmarkMenuLayout)
-})
+function onBookmarkClick() {
+  const before = currentUserPageLists.value.readingList.length
+  toggleCurrentUserPageInList('readingList', pageTitle.value, { prepend: true })
+  if (currentUserPageLists.value.readingList.length > before) {
+    showSavedToast.value = true
+  }
+  emit('bookmarkClick')
+}
+
+const langMenuOpen = ref(false)
+const langSearch = ref('')
+const langAnchor = ref<HTMLElement | null>(null)
 
 const filteredLanguageLinks = computed(() => {
   const q = langSearch.value.trim().toLowerCase()
@@ -115,42 +150,8 @@ watch(langMenuOpen, (open) => {
   if (!open) langSearch.value = ''
 })
 
-watch(bookmarkMenuOpen, (open) => {
-  if (typeof document === 'undefined') return
-  if (open && bookmarkMenuUsesRail.value) {
-    document.addEventListener('keydown', onBookmarkMenuEscape)
-  } else {
-    document.removeEventListener('keydown', onBookmarkMenuEscape)
-  }
-})
-
-watch(effectiveSkin, () => {
-  closeBookmarkMenu()
-})
-
-function onBookmarkMenuEscape(event: KeyboardEvent) {
-  if (event.key === 'Escape') closeBookmarkMenu()
-}
-
-onUnmounted(() => {
-  window.removeEventListener('resize', syncBookmarkMenuLayout)
-  document.removeEventListener('keydown', onBookmarkMenuEscape)
-})
-
 function closeLangMenu() {
   langMenuOpen.value = false
-}
-
-function closeBookmarkMenu() {
-  bookmarkMenuOpen.value = false
-}
-
-function onBookmarkButtonClick(event: MouseEvent) {
-  bookmarkAnchor.value = event.currentTarget as HTMLElement
-  emit('bookmarkClick')
-  if (slots['bookmark-menu']) {
-    bookmarkMenuOpen.value = true
-  }
 }
 
 function onLanguagePick(row: ArticleLanguageLink) {
@@ -160,12 +161,26 @@ function onLanguagePick(row: ArticleLanguageLink) {
 </script>
 
 <template>
-  <header class="article-header" :data-skin="effectiveSkin">
+  <header
+    class="article-header"
+    :class="{ 'article-header--main-page': props.mainPage }"
+    :data-skin="effectiveSkin"
+  >
     <div class="article-header__title-row">
-      <h1 class="article-header__title">
-        <slot name="title">{{ title }}</slot>
+      <h1
+        class="article-header__title"
+        :class="{
+          'article-header__title--hidden': props.mainPage && !greeting,
+          'article-header__title--greeting': greeting,
+        }"
+      >
+        <template v-if="greeting">{{ greeting }}</template>
+        <slot v-else name="title">{{ title }}</slot>
       </h1>
-      <div v-if="effectiveSkin === 'desktop'" class="article-header__lang-anchor">
+      <div
+        v-if="effectiveSkin === 'desktop' && !props.mainPage"
+        class="article-header__lang-anchor"
+      >
         <button
           ref="langAnchor"
           type="button"
@@ -182,7 +197,7 @@ function onLanguagePick(row: ArticleLanguageLink) {
       </div>
     </div>
 
-    <div class="article-header__toolbar">
+    <div v-if="!bareMainPage" class="article-header__toolbar">
       <nav class="article-header__tabs" aria-label="Page tabs">
         <a
           href="#"
@@ -190,7 +205,7 @@ function onLanguagePick(row: ArticleLanguageLink) {
           aria-current="page"
           @click.prevent="$emit('articleClick')"
         >
-          Article
+          {{ props.mainPage ? 'Main Page' : 'Article' }}
         </a>
         <a href="#" class="article-header__tab" @click.prevent="$emit('talkClick')"> Talk </a>
       </nav>
@@ -200,34 +215,57 @@ function onLanguagePick(row: ArticleLanguageLink) {
         class="article-header__actions"
         aria-label="Page actions"
       >
-        <!-- `#actions` replaces the whole desktop action cluster (Read … bookmark). -->
-        <slot name="actions">
-          <a
-            href="#"
-            class="article-header__action article-header__action--active"
-            aria-current="true"
-            @click.prevent="$emit('readClick')"
-          >
-            Read
-          </a>
-          <a href="#" class="article-header__action" @click.prevent="$emit('editClick')"> Edit </a>
-          <a href="#" class="article-header__action" @click.prevent="$emit('historyClick')">
+        <a
+          href="#"
+          class="article-header__tab"
+          :class="{ 'article-header__tab--active': activeView === 'read' }"
+          :aria-current="activeView === 'read' ? 'page' : undefined"
+          @click.prevent="$emit('readClick')"
+        >
+          Read
+        </a>
+        <a
+          v-if="!props.mainPage"
+          href="#"
+          class="article-header__tab"
+          :class="{ 'article-header__tab--active': activeView === 'edit' }"
+          :aria-current="activeView === 'edit' ? 'page' : undefined"
+          @click.prevent="$emit('editClick')"
+        >
+          Edit
+        </a>
+        <a v-else href="#" class="article-header__tab" @click.prevent> View source </a>
+        <div class="article-header__actions-trailing">
+          <a href="#" class="article-header__tab" @click.prevent="$emit('historyClick')">
             View history
           </a>
-          <CdxButton
-            class="article-header__icon-btn"
-            weight="quiet"
-            :aria-label="useBookmarkAction ? bookmarkLabel : 'Watch'"
-            @click="onBookmarkButtonClick"
-          >
-            <CdxIcon :icon="useBookmarkAction ? bookmarkIcon : cdxIconUnStar" />
-          </CdxButton>
-        </slot>
+          <div v-if="!isLoggedOut" class="article-header__watch-bookmark">
+            <CdxButton
+              class="article-header__watch"
+              action="progressive"
+              weight="quiet"
+              :aria-pressed="isWatched"
+              @click="onWatchClick"
+            >
+              <CdxIcon :icon="isWatched ? cdxIconUnStar : cdxIconStar" />
+              {{ isWatched ? 'Unwatch' : 'Watch' }}
+            </CdxButton>
+            <CdxButton
+              class="article-header__bookmark"
+              weight="quiet"
+              :aria-pressed="isBookmarked"
+              :aria-label="isBookmarked ? 'Remove from saved items' : 'Save page'"
+              @click="onBookmarkClick"
+            >
+              <CdxIcon :icon="isBookmarked ? cdxIconBookmark : cdxIconBookmarkOutline" />
+            </CdxButton>
+          </div>
+        </div>
       </nav>
     </div>
 
     <div
-      v-if="effectiveSkin === 'mobile'"
+      v-if="effectiveSkin === 'mobile' && !bareMainPage"
       class="article-header__icon-toolbar"
       :class="{ 'article-header__icon-toolbar--logged-out': isLoggedOut }"
       aria-label="Page actions"
@@ -244,7 +282,10 @@ function onLanguagePick(row: ArticleLanguageLink) {
       >
         <CdxIcon :icon="cdxIconLanguage" />
       </button>
-      <div v-if="isLoggedOut" class="article-header__icon-toolbar-group article-header__icon-toolbar-group--end">
+      <div
+        v-if="isLoggedOut"
+        class="article-header__icon-toolbar-group article-header__icon-toolbar-group--end"
+      >
         <button
           type="button"
           class="article-header__icon-tool"
@@ -253,17 +294,6 @@ function onLanguagePick(row: ArticleLanguageLink) {
         >
           <CdxIcon :icon="cdxIconDownload" />
         </button>
-        <!-- `#mobile-watch` replaces the mobile Watch (star) button. -->
-        <slot name="mobile-watch">
-          <button
-            type="button"
-            class="article-header__icon-tool"
-            :aria-label="useBookmarkAction ? bookmarkLabel : 'Watch'"
-            @click="onBookmarkButtonClick"
-          >
-            <CdxIcon :icon="useBookmarkAction ? bookmarkIcon : cdxIconStar" />
-          </button>
-        </slot>
         <button
           type="button"
           class="article-header__icon-tool"
@@ -274,17 +304,16 @@ function onLanguagePick(row: ArticleLanguageLink) {
         </button>
       </div>
       <template v-else>
-        <!-- `#mobile-watch` replaces the mobile Watch (star) button. -->
-        <slot name="mobile-watch">
-          <button
-            type="button"
-            class="article-header__icon-tool"
-            :aria-label="useBookmarkAction ? bookmarkLabel : 'Watch'"
-            @click="onBookmarkButtonClick"
-          >
-            <CdxIcon :icon="useBookmarkAction ? bookmarkIcon : cdxIconUnStar" />
-          </button>
-        </slot>
+        <!-- Minerva (logged in): bookmark (save page), as in production. -->
+        <button
+          type="button"
+          class="article-header__icon-tool"
+          :aria-pressed="isBookmarked"
+          :aria-label="isBookmarked ? 'Remove from saved items' : 'Save page'"
+          @click="onBookmarkClick"
+        >
+          <CdxIcon :icon="isBookmarked ? cdxIconBookmark : cdxIconBookmarkOutline" />
+        </button>
         <button
           type="button"
           class="article-header__icon-tool"
@@ -356,43 +385,20 @@ function onLanguagePick(row: ArticleLanguageLink) {
       </div>
     </CdxPopover>
 
-    <CdxPopover
-      v-if="slots['bookmark-menu'] && !bookmarkMenuUsesRail"
-      v-model:open="bookmarkMenuOpen"
-      :anchor="bookmarkAnchor"
-      use-bottom-sheet
-      placement="bottom-start"
+    <CdxToastContainer />
+    <CdxToast
+      v-if="showSavedToast"
+      type="success"
+      auto-dismiss
+      @user-dismissed="showSavedToast = false"
+      @auto-dismissed="showSavedToast = false"
     >
-      <slot
-        name="bookmark-menu"
-        :article-title="title"
-        :close="closeBookmarkMenu"
-      />
-    </CdxPopover>
+      <strong>{{ title }}</strong> has been added to your
+      <RouterLink v-if="savedPagesTo" :to="savedPagesTo">saved items</RouterLink>
+      <a v-else href="#" @click.prevent>saved items</a>.
+    </CdxToast>
 
-    <Teleport to="body">
-      <template v-if="slots['bookmark-menu'] && bookmarkMenuUsesRail && bookmarkMenuOpen">
-        <div
-          class="article-header__bookmark-rail-backdrop"
-          aria-hidden="true"
-          @click="closeBookmarkMenu"
-        />
-        <div
-          class="article-header__bookmark-rail-panel"
-          role="dialog"
-          aria-modal="true"
-          :aria-label="bookmarkLabel"
-        >
-          <slot
-            name="bookmark-menu"
-            :article-title="title"
-            :close="closeBookmarkMenu"
-          />
-        </div>
-      </template>
-    </Teleport>
-
-    <p v-if="effectiveSkin === 'desktop'" class="article-header__tagline">
+    <p v-if="effectiveSkin === 'desktop' && !props.mainPage" class="article-header__tagline">
       {{ DEFAULT_TAGLINE }}
     </p>
   </header>
@@ -403,23 +409,42 @@ function onLanguagePick(row: ArticleLanguageLink) {
   background-color: var(--background-color-base);
 }
 
+/* Title row + rule — same pattern as `SpecialPageWrapper__header` / `__title`. */
 .article-header__title-row {
   display: flex;
-  align-items: flex-end;
+  align-items: baseline;
   justify-content: space-between;
   gap: var(--spacing-100, 16px);
-  padding-bottom: var(--spacing-50, 8px);
+  padding-bottom: 2px;
+  border-bottom: 1px solid var(--border-color-base, #a2a9b1);
 }
 
 .article-header__title {
   margin: 0;
   flex: 1;
   min-width: 0;
-  font-family: var(--font-family-serif);
-  font-size: 2rem;
-  font-weight: var(--font-weight-normal);
-  line-height: var(--line-height-xxx-small, 1.375);
-  color: var(--color-base);
+  padding-bottom: 2px;
+  border: none;
+}
+
+/* Visually hidden but still the page's `h1` for assistive tech (Main Page). */
+.article-header__title--hidden {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  overflow: hidden;
+  clip-path: inset(50%);
+  white-space: nowrap;
+}
+
+/* Main Page: the title row holds only the hidden heading, so the tabs lead. */
+.article-header--main-page .article-header__title-row {
+  padding: 0;
+  border-bottom: none;
+}
+
+.article-header--main-page .article-header__toolbar {
+  border-top: none;
 }
 
 .article-header__lang-anchor {
@@ -505,15 +530,20 @@ function onLanguagePick(row: ArticleLanguageLink) {
   flex-shrink: 0;
 }
 
+/* Vector 2022 page toolbar: 32px row, 14px normal-weight tabs, 2px underline
+   on the selected tab; title rule lives on `__title-row` (special-page parity). */
 .article-header__toolbar {
   display: flex;
   align-items: stretch;
   justify-content: space-between;
   gap: var(--spacing-100, 16px);
   flex-wrap: wrap;
+  min-height: 32px;
   padding: 0;
-  border-block: 1px solid var(--border-color-subtle);
+  border-top: none;
+  border-bottom: 1px solid var(--border-color-subtle, #c8ccd1);
   margin: 0;
+  overflow: visible;
   font-family: var(--font-family-base);
   font-size: var(--font-size-small, 14px);
 }
@@ -521,39 +551,80 @@ function onLanguagePick(row: ArticleLanguageLink) {
 .article-header__tabs,
 .article-header__actions {
   display: flex;
-  align-items: center;
-  gap: var(--spacing-75, 12px);
+  align-items: stretch;
+  gap: var(--spacing-100, 16px);
   flex-wrap: wrap;
 }
 
-.article-header__tab,
-.article-header__action {
+.article-header__actions {
+  align-items: center;
+  gap: 0 var(--spacing-100, 16px);
+}
+
+.article-header__actions .article-header__tab {
+  align-self: stretch;
+}
+
+.article-header__actions-trailing {
+  display: flex;
+  align-items: center;
+  gap: var(--spacing-50, 8px);
+}
+
+.article-header__actions-trailing .article-header__tab {
+  align-self: stretch;
+}
+
+.article-header__watch-bookmark {
+  display: flex;
+  align-items: center;
+  gap: 0;
+}
+
+/* Typography only — leave Codex horizontal padding untouched (Vector MenuTabs parity). */
+.article-header__actions :deep(.cdx-button:not(.cdx-button--icon-only)) {
+  font-size: var(--font-size-small, 14px);
+  font-weight: var(--font-weight-normal);
+}
+
+/* Vector 2022: bookmark overhangs the toolbar inset on the right only. */
+.article-header__bookmark {
+  margin-inline-end: calc(-1 * var(--spacing-50));
+}
+
+.article-header__tab {
+  position: relative;
   display: inline-flex;
   align-items: center;
-  padding: var(--spacing-50, 8px) var(--spacing-12, 1px);
+  min-height: 32px;
+  padding: 0;
   margin: 0;
   color: var(--color-progressive);
   text-decoration: none;
-  border-bottom: 2px solid transparent;
-  margin-bottom: -1px;
 }
 
-.article-header__tab:hover,
-.article-header__action:hover {
+.article-header__tab::after {
+  content: '';
+  position: absolute;
+  inset: auto 0 -1px;
+  height: 2px;
+  background-color: transparent;
+}
+
+.article-header__tab:hover {
   text-decoration: underline;
 }
 
-.article-header__tab--active,
-.article-header__action--active {
+.article-header__tab--active {
   color: var(--color-base);
-  font-weight: var(--font-weight-bold);
-  border-bottom-color: var(--color-base);
+}
+
+.article-header__tab--active:hover {
   text-decoration: none;
 }
 
-.article-header__icon-btn {
-  margin-inline-start: var(--spacing-25, 2px);
-  color: var(--color-base);
+.article-header__tab--active::after {
+  background-color: var(--color-base);
 }
 
 .article-header__tagline {
@@ -620,12 +691,29 @@ function onLanguagePick(row: ArticleLanguageLink) {
   transform: rotate(90deg);
 }
 
-.article-header[data-skin='mobile'] .article-header__title {
-  font-size: 1.625rem;
+/* Logged-in Main Page greeting: GrowthExperiments' 1.7em serif Homepage title. */
+.article-header[data-skin='mobile'] .article-header__title--greeting {
+  margin-bottom: var(--spacing-75, 12px);
+  font-size: 1.7rem;
+  line-height: 1.375;
 }
 
 .article-header[data-skin='mobile'] .article-header__title-row {
   padding-bottom: 0;
+  border-bottom: none;
+}
+
+/* Minerva article title: the serif heading face at regular weight, as in production.
+   Size is Minerva's 1.7em (27.2px) with a 1.25 line height (34px); no Codex
+   token matches, so the values are literal, like the greeting above. */
+.article-header[data-skin='mobile']
+  .article-header__title:not(.article-header__title--greeting):not(.article-header__title--hidden) {
+  padding-bottom: 0;
+  font-family: var(--font-family-heading-main, 'Linux Libertine', Georgia, Times, serif);
+  font-size: 1.7rem;
+  font-weight: var(--font-weight-normal);
+  line-height: 1.25;
+  color: var(--color-base);
 }
 
 .article-header[data-skin='mobile'] .article-header__toolbar {
@@ -634,6 +722,10 @@ function onLanguagePick(row: ArticleLanguageLink) {
   border-top: none;
   border-bottom: none;
   padding-top: var(--spacing-35, 6px);
+  /* Minerva's tabs use the system font, not `--font-family-base` (Vector's
+     plain `sans-serif`). */
+  font-family:
+    var(--font-family-system-sans, system-ui, sans-serif), var(--font-family-base, sans-serif);
 }
 
 .article-header[data-skin='mobile'] .article-header__tabs {
@@ -647,6 +739,9 @@ function onLanguagePick(row: ArticleLanguageLink) {
 .article-header[data-skin='mobile'] .article-header__tab {
   margin-bottom: -1px;
   color: var(--color-subtle);
+  /* Minerva sets every page tab bold (Article and Talk alike); the underline
+     marks the active one. */
+  font-weight: var(--font-weight-bold);
 }
 
 .article-header[data-skin='mobile'] .article-header__tab:hover {
@@ -656,37 +751,9 @@ function onLanguagePick(row: ArticleLanguageLink) {
 
 .article-header[data-skin='mobile'] .article-header__tab--active {
   color: var(--color-subtle);
-  border-bottom-color: var(--color-subtle);
-  font-weight: var(--font-weight-bold);
-}
-</style>
-
-<!-- Teleported bookmark rail (desktop) — must be unscoped -->
-<style>
-.article-header__bookmark-rail-backdrop {
-  position: fixed;
-  inset: 0;
-  z-index: 900;
-  background: transparent;
 }
 
-.article-header__bookmark-rail-panel {
-  position: fixed;
-  top: 96px;
-  right: var(--spacing-100, 16px);
-  z-index: 901;
-  display: flex;
-  flex-direction: column;
-  box-sizing: border-box;
-  width: 316px;
-  max-width: min(316px, calc(100vw - 2 * var(--spacing-100, 16px)));
-  max-height: calc(100vh - 96px);
-  overflow: hidden;
-  border: var(--border-width-base) solid var(--border-color-subtle);
-  border-radius: var(--border-radius-base);
-  background-color: var(--background-color-base);
-  box-shadow:
-    0 4px 4px 0 var(--box-shadow-color-alpha-base),
-    0 0 8px 0 var(--box-shadow-color-alpha-base);
+.article-header[data-skin='mobile'] .article-header__tab--active::after {
+  background-color: var(--color-subtle);
 }
 </style>

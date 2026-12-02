@@ -1,10 +1,16 @@
 <script setup lang="ts">
+import { cdxIconSandbox } from '@wikimedia/codex-icons'
+
 import PlainWrapper from '@/components/PlainWrapper.vue'
 
 definePage({
   meta: {
-    title: 'Template: Plain',
+    title: 'Plain',
     description: 'Template for minimal prototypes.',
+    category: 'template',
+    platform: 'web',
+    order: 1,
+    icon: cdxIconSandbox,
   },
 })
 </script>

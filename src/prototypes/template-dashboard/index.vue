@@ -1,6 +1,6 @@
 <script setup lang="ts">
 import { CdxIcon } from '@wikimedia/codex'
-import { cdxIconCheck, cdxIconUserTalk } from '@wikimedia/codex-icons'
+import { cdxIconCheck, cdxIconLayout, cdxIconUserTalk } from '@wikimedia/codex-icons'
 import { RouterLink } from 'vue-router'
 
 import ChromeWrapper from '@/components/chrome/ChromeWrapper.vue'
@@ -11,8 +11,12 @@ import SpecialPageWrapper from '@/components/SpecialPageWrapper.vue'
 
 definePage({
   meta: {
-    title: 'Template: Dashboard',
-    description: 'Template for dashboard prototypes that contain "box modules".',
+    title: 'Personal Dashboard',
+    description: 'Template for prototyping the Personal Dashboard.',
+    category: 'template',
+    platform: 'web',
+    order: 6,
+    icon: cdxIconLayout,
   },
 })
 
@@ -33,7 +37,7 @@ const MODULE = {
 
 <template>
   <ChromeWrapper :last-edited-notice="false">
-    <SpecialPageWrapper :title="pageTitle" help>
+    <SpecialPageWrapper :title="pageTitle">
       <div class="template-dashboard-shell">
         <Dashboard>
           <template #banner>

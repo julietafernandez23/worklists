@@ -1,5 +1,104 @@
 export type ConfigTheme = 'light' | 'dark' | 'system'
+export type PrototypePlatform = 'web' | 'app'
+export type AppPlatform = 'ios' | 'android'
+export type ConfigAppPlatform = 'auto' | AppPlatform
+export type ConfigWebSkin = 'auto' | 'desktop' | 'mobile'
 export type ConfigUser = 'logged-out' | 'new' | 'experienced' | 'real'
+
+/** Mock editor total edit count (Visual Editor / Suggestion Mode prototypes). */
+export type ConfigMockEditorEditCount = 'none' | 'new' | 'intermediate' | 'experienced'
+
+export const CONFIG_MOCK_EDITOR_EDIT_COUNT_ITEMS: {
+  value: ConfigMockEditorEditCount
+  label: string
+}[] = [
+  { value: 'none', label: '0 edits' },
+  { value: 'new', label: '10 edits or fewer' },
+  { value: 'intermediate', label: '11–999 edits' },
+  { value: 'experienced', label: '1,000 edits or more' },
+]
+
+/** Edits dropdown for mock presets (new / experienced). */
+export const CONFIG_MOCK_EDITOR_EDIT_COUNT_SELECT_ITEMS = CONFIG_MOCK_EDITOR_EDIT_COUNT_ITEMS
+
+export interface MockEditorEditCountByUser {
+  new: ConfigMockEditorEditCount
+  experienced: ConfigMockEditorEditCount
+}
+
+export const DEFAULT_MOCK_EDITOR_EDIT_COUNT_BY_USER: MockEditorEditCountByUser = {
+  new: 'none',
+  experienced: 'experienced',
+}
+
+/** Default mock Edits value when a preset is reset. */
+export function defaultMockEditorEditCountForUser(user: ConfigUser): ConfigMockEditorEditCount | null {
+  if (user === 'new') return DEFAULT_MOCK_EDITOR_EDIT_COUNT_BY_USER.new
+  if (user === 'experienced') return DEFAULT_MOCK_EDITOR_EDIT_COUNT_BY_USER.experienced
+  return null
+}
+
+export function isDefaultMockEditorEditCountByUser(
+  user: ConfigUser,
+  byUser: MockEditorEditCountByUser,
+): boolean {
+  if (user === 'new') return byUser.new === DEFAULT_MOCK_EDITOR_EDIT_COUNT_BY_USER.new
+  if (user === 'experienced') {
+    return byUser.experienced === DEFAULT_MOCK_EDITOR_EDIT_COUNT_BY_USER.experienced
+  }
+  return true
+}
+
+function mergeMockEditorEditCountByUser(stored: unknown, legacySingle?: unknown): MockEditorEditCountByUser {
+  const base = { ...DEFAULT_MOCK_EDITOR_EDIT_COUNT_BY_USER }
+  if (typeof stored === 'object' && stored !== null) {
+    const record = stored as Record<string, unknown>
+    if (isConfigMockEditorEditCount(record.new)) base.new = record.new
+    if (isConfigMockEditorEditCount(record.experienced)) base.experienced = record.experienced
+  }
+  if (isConfigMockEditorEditCount(legacySingle)) {
+    base.experienced = legacySingle
+    if (legacySingle === 'experienced') base.new = 'none'
+  }
+  return base
+}
+
+const VALID_MOCK_EDITOR_EDIT_COUNTS = new Set<ConfigMockEditorEditCount>(
+  CONFIG_MOCK_EDITOR_EDIT_COUNT_ITEMS.map((item) => item.value),
+)
+
+export function isConfigMockEditorEditCount(value: unknown): value is ConfigMockEditorEditCount {
+  return typeof value === 'string' && VALID_MOCK_EDITOR_EDIT_COUNTS.has(value as ConfigMockEditorEditCount)
+}
+
+/** Representative edit count for a mock bucket (Suggestion Mode gates). */
+export function mockBucketToEditCount(bucket: ConfigMockEditorEditCount): number {
+  switch (bucket) {
+    case 'none':
+      return 0
+    case 'new':
+      return 10
+    case 'intermediate':
+      return 500
+    case 'experienced':
+      return 1000
+  }
+}
+
+/** ≥1,000 edits — unlocks "Add a link" suggestions. */
+export function editorIsExperienced(edits: number): boolean {
+  return edits >= 1000
+}
+
+/** ≥25 edits — unlocks experimental lead-length suggestions. */
+export function editorHasAtLeast25Edits(edits: number): boolean {
+  return edits >= 25
+}
+
+/** ≤10 edits — first completed suggestion can offer the publish path. */
+export function editorShowsPublishPath(edits: number): boolean {
+  return edits <= 10
+}
 
 export type PageListKey = 'watchlist' | 'readingList' | 'editedPages'
 
@@ -13,12 +112,16 @@ export interface UserPageLists {
 
 export interface Config {
   theme: ConfigTheme
+  /** Native app OS preference for `platform: 'app'` prototypes. */
+  appPlatform: ConfigAppPlatform
+  /** Vector / Minerva skin preference for `platform: 'web'` prototypes. */
+  webSkin: ConfigWebSkin
   user: ConfigUser
   /** Wikipedia username when `user` is `'real'`. */
   realUsername: string
-  /** Contact detail for Wikimedia API etiquette (email/URL), appended to user agent. */
-  apiContact: string
   userPageLists: Record<ConfigUser, UserPageLists>
+  /** Mock Edits dropdown value per preset (New user / Experienced editor). */
+  mockEditorEditCountByUser: MockEditorEditCountByUser
 }
 
 export const DEFAULT_USER_PAGE_LISTS: Record<ConfigUser, UserPageLists> = {
@@ -31,7 +134,7 @@ export const DEFAULT_USER_PAGE_LISTS: Record<ConfigUser, UserPageLists> = {
   new: {
     lang: 'en',
     watchlist: [],
-    readingList: ['Wet Leg', 'Jade Thirlwall'],
+    readingList: [],
     editedPages: [],
   },
   experienced: {
@@ -66,33 +169,48 @@ export const DEFAULT_USER_PAGE_LISTS: Record<ConfigUser, UserPageLists> = {
 
 export const DEFAULT_CONFIG: Config = {
   theme: 'light',
+  appPlatform: 'auto',
+  webSkin: 'auto',
   user: 'new',
-  realUsername: '',
-  apiContact: '',
+  realUsername: 'Todepond',
   userPageLists: cloneUserPageListsMap(DEFAULT_USER_PAGE_LISTS),
+  mockEditorEditCountByUser: { ...DEFAULT_MOCK_EDITOR_EDIT_COUNT_BY_USER },
 }
 
-export const PROTOWIKI_API_USER_AGENT = 'ProtoWiki/0.1'
+export const PROTOWIKI_API_USER_AGENT = 'ProtoWiki/0.4'
 export const PROTOWIKI_API_PROJECT_URL = 'https://github.com/wikimedia/ProtoWiki'
+export const PROTOWIKI_LICENSE_URL = `${PROTOWIKI_API_PROJECT_URL}/blob/main/LICENSE`
 export const DEFAULT_API_CONTACT = 'lwilson-ctr@wikimedia.org'
 
 export const CONFIG_USER_DISPLAY_NAMES: Partial<Record<ConfigUser, string>> = {
   'logged-out': 'LoggedOut',
-  new: 'NewEditor',
-  experienced: 'ExperiencedEditor',
+  new: 'New user',
+  experienced: 'Experienced editor',
 }
 
-export const CONFIG_USER_MENU_ITEMS: { value: ConfigUser; label: string }[] = [
-  { value: 'logged-out', label: 'Logged out' },
-  { value: 'new', label: 'New editor' },
+export const CONFIG_USER_MENU_ITEMS: { value: ConfigUser; label: string; description?: string }[] = [
+  { value: 'logged-out', label: 'Logged out user' },
+  { value: 'new', label: 'New user' },
   { value: 'experienced', label: 'Experienced editor' },
-  { value: 'real', label: 'Real user' },
+  { value: 'real', label: 'Real user', description: 'Connect to a real account on the wikis' },
 ]
 
 export const CONFIG_THEME_MENU_ITEMS: { value: ConfigTheme; label: string }[] = [
+  { value: 'system', label: 'Auto' },
   { value: 'light', label: 'Light' },
   { value: 'dark', label: 'Dark' },
-  { value: 'system', label: 'System' },
+]
+
+export const CONFIG_APP_PLATFORM_MENU_ITEMS: { value: ConfigAppPlatform; label: string }[] = [
+  { value: 'auto', label: 'Auto' },
+  { value: 'android', label: 'Android' },
+  { value: 'ios', label: 'iOS' },
+]
+
+export const CONFIG_WEB_SKIN_MENU_ITEMS: { value: ConfigWebSkin; label: string }[] = [
+  { value: 'auto', label: 'Auto' },
+  { value: 'desktop', label: 'Desktop' },
+  { value: 'mobile', label: 'Mobile' },
 ]
 
 /** Normalize a Wikipedia username for API calls and cache keys. */
@@ -150,15 +268,70 @@ export function formatPageList(pages: string[]): string {
   return pages.join(', ')
 }
 
-export function resetUserPageListField(
-  lists: UserPageLists,
-  user: ConfigUser,
-  field: PageListKey,
-): UserPageLists {
-  return {
-    ...lists,
-    [field]: [...DEFAULT_USER_PAGE_LISTS[user][field]],
+/** Trim and treat underscores like spaces — same as article chrome titles. */
+export function normalizeWikiPageTitleInput(raw: string): string {
+  return raw.trim().replace(/_/g, ' ')
+}
+
+/** @deprecated Use {@link normalizeWikiPageTitleInput}. */
+export const normalizePageListTitle = normalizeWikiPageTitleInput
+
+export function pageListContains(pages: string[], pageTitle: string): boolean {
+  const key = normalizeWikiPageTitleInput(pageTitle)
+  if (!key.length) return false
+  return pages.includes(key)
+}
+
+export function togglePageInList(
+  pages: string[],
+  pageTitle: string,
+  options: { prepend?: boolean } = {},
+): string[] {
+  const key = normalizeWikiPageTitleInput(pageTitle)
+  if (!key.length) return [...pages]
+  const index = pages.indexOf(key)
+  if (index >= 0) {
+    return pages.filter((_, i) => i !== index)
   }
+  return options.prepend ? [key, ...pages] : [...pages, key]
+}
+
+/** Add or move a page to the front (canonical title). */
+export function prependPageInList(pages: string[], pageTitle: string): string[] {
+  const key = normalizeWikiPageTitleInput(pageTitle)
+  if (!key.length) return [...pages]
+  const rest = pages.filter((page) => normalizeWikiPageTitleInput(page) !== key)
+  return [key, ...rest]
+}
+
+export function resetUserPageLists(user: ConfigUser): UserPageLists {
+  return cloneUserPageLists(DEFAULT_USER_PAGE_LISTS[user])
+}
+
+function userPageListsEqual(a: UserPageLists, b: UserPageLists): boolean {
+  const arraysEqual = (x: string[], y: string[]) =>
+    x.length === y.length && x.every((v, i) => v === y[i])
+  return (
+    a.lang === b.lang &&
+    arraysEqual(a.watchlist, b.watchlist) &&
+    arraysEqual(a.readingList, b.readingList) &&
+    arraysEqual(a.editedPages, b.editedPages)
+  )
+}
+
+/** Whether a preset's page lists still match its shipped defaults (i.e. nothing to reset). */
+export function isDefaultUserPageLists(user: ConfigUser, lists: UserPageLists): boolean {
+  const defaults = DEFAULT_USER_PAGE_LISTS[user]
+  if (user === 'real') {
+    const arraysEqual = (x: string[], y: string[]) =>
+      x.length === y.length && x.every((v, i) => v === y[i])
+    return (
+      lists.lang === defaults.lang &&
+      arraysEqual(lists.watchlist, defaults.watchlist) &&
+      arraysEqual(lists.readingList, defaults.readingList)
+    )
+  }
+  return userPageListsEqual(lists, defaults)
 }
 
 function resolveApiContact(rawContact: string): string {
@@ -169,7 +342,7 @@ function resolveApiContact(rawContact: string): string {
 /** `fetch` headers for Wikimedia API requests (`Api-User-Agent`). */
 export function wikimediaApiFetchHeaders(purpose?: string, apiContact?: string): HeadersInit {
   const tag = purpose?.trim()
-  const contact = resolveApiContact(apiContact ?? loadConfig().apiContact)
+  const contact = resolveApiContact(apiContact ?? DEFAULT_API_CONTACT)
   const base = `${PROTOWIKI_API_USER_AGENT} (${PROTOWIKI_API_PROJECT_URL}; ${contact})`
   return { 'Api-User-Agent': tag ? `${base} ${tag}` : base }
 }
@@ -177,11 +350,25 @@ export function wikimediaApiFetchHeaders(purpose?: string, apiContact?: string):
 const STORAGE_KEY = 'protowiki-prototype-user-config'
 
 const VALID_THEMES: ConfigTheme[] = ['light', 'dark', 'system']
+const VALID_CONFIG_APP_PLATFORMS: ConfigAppPlatform[] = ['auto', 'ios', 'android']
+const VALID_WEB_SKINS: ConfigWebSkin[] = ['auto', 'desktop', 'mobile']
 const VALID_USERS: ConfigUser[] = ['logged-out', 'new', 'experienced', 'real']
-const PAGE_LIST_KEYS: PageListKey[] = ['watchlist', 'readingList', 'editedPages']
+export const PAGE_LIST_FIELD_KEYS: PageListKey[] = ['watchlist', 'readingList', 'editedPages']
+
+const PAGE_LIST_KEYS = PAGE_LIST_FIELD_KEYS
 
 function isConfigTheme(value: unknown): value is ConfigTheme {
   return typeof value === 'string' && VALID_THEMES.includes(value as ConfigTheme)
+}
+
+export function isConfigAppPlatform(value: unknown): value is ConfigAppPlatform {
+  return (
+    typeof value === 'string' && VALID_CONFIG_APP_PLATFORMS.includes(value as ConfigAppPlatform)
+  )
+}
+
+export function isConfigWebSkin(value: unknown): value is ConfigWebSkin {
+  return typeof value === 'string' && VALID_WEB_SKINS.includes(value as ConfigWebSkin)
 }
 
 function isConfigUser(value: unknown): value is ConfigUser {
@@ -259,8 +446,6 @@ export function normalizeConfig(input: unknown): Config {
   const record = input as Record<string, unknown>
   const realUsername =
     typeof record.realUsername === 'string' ? record.realUsername : DEFAULT_CONFIG.realUsername
-  const apiContact =
-    typeof record.apiContact === 'string' ? record.apiContact : DEFAULT_CONFIG.apiContact
   const userPageLists = mergeUserPageListsMap(record.userPageLists)
 
   if (typeof record.realWiki === 'string') {
@@ -270,12 +455,22 @@ export function normalizeConfig(input: unknown): Config {
     }
   }
 
+  const user = isConfigUser(record.user) ? record.user : DEFAULT_CONFIG.user
+  const mockEditorEditCountByUser = mergeMockEditorEditCountByUser(
+    record.mockEditorEditCountByUser,
+    record.mockEditorEditCount,
+  )
+
   return {
     theme: isConfigTheme(record.theme) ? record.theme : DEFAULT_CONFIG.theme,
-    user: isConfigUser(record.user) ? record.user : DEFAULT_CONFIG.user,
+    appPlatform: isConfigAppPlatform(record.appPlatform)
+      ? record.appPlatform
+      : DEFAULT_CONFIG.appPlatform,
+    webSkin: isConfigWebSkin(record.webSkin) ? record.webSkin : DEFAULT_CONFIG.webSkin,
+    user,
     realUsername,
-    apiContact,
     userPageLists,
+    mockEditorEditCountByUser,
   }
 }
 
@@ -321,10 +516,12 @@ export function loadConfig(): Config {
 function cloneConfig(config: Config): Config {
   return {
     theme: config.theme,
+    appPlatform: config.appPlatform,
+    webSkin: config.webSkin,
     user: config.user,
     realUsername: config.realUsername,
-    apiContact: config.apiContact,
     userPageLists: cloneUserPageListsMap(config.userPageLists),
+    mockEditorEditCountByUser: { ...config.mockEditorEditCountByUser },
   }
 }
 

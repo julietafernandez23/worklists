@@ -1,7 +1,6 @@
 ---
 name: protowiki-deploy
 description: How to build and deploy ProtoWiki to GitHub Pages — production deploy, PR preview deployments on gh-pages, template-first repo setup, base path (PROTOWIKI_BASE), SPA 404 fallback, and CI workflows. Use when asked to deploy, publish, preview a PR, ship to GitHub Pages, set up a copied repo, or fix base-path / 404 issues.
-license: MIT
 ---
 
 # Deploy ProtoWiki to GitHub Pages
@@ -27,7 +26,8 @@ Do not require a fork or upstream write access for the standard deploy flow.
 | Command           | When                                                                                 |
 | ----------------- | ------------------------------------------------------------------------------------ |
 | `npm run dev`     | **Default** — HMR at `http://localhost:5173`, Vite `base: '/'`.                      |
-| `npm run build`   | **Optional** — CI runs this. Locally only to reproduce Pages or debug deploy issues. |
+| `npm run build`   | **Optional** — CI runs this (patched + stock sibling when a Codex patch is committed). Locally only to reproduce Pages or debug deploy issues. |
+| `npm run build:vite` | Single Vite bundle only — faster local debug without the `codex/stock/` sibling. |
 | `npm run preview` | **After** a local build — serves `dist/` with the same base path as the build.       |
 
 ## Reproducing GitHub Pages locally
@@ -55,10 +55,10 @@ The build:
    `_plugin-vue_export-helper-….js`).
 4. **Copies `dist/index.html` to `dist/404.html`** and prepends
    [`public/gh-pages-preview-404.js`](../../../public/gh-pages-preview-404.js)
-   so GitHub Pages can serve the SPA shell for production deep links and redirect
-   `…/pr-preview/pr-N/…` deep links into the preview base. **`public/gh-pages-restore.js`**
-   is injected at the top of `<head>` on every build so the preview index can
-   restore the stashed path before Vue Router starts.
+   so GitHub Pages can serve the SPA shell for production deep links. For
+   `…/pr-preview/pr-N/…` (and `…/codex/<variant>/…`) deep links, the preamble
+   fetches that base's own `index.html` and renders it in place — no redirect,
+   so the URL (path, query, hash) never changes.
 
 ## Base path
 
@@ -107,15 +107,35 @@ https://<owner>.github.io/<RepoName>/
 
 ## PR preview deployments
 
-[`.github/workflows/preview.yml`](../../../.github/workflows/preview.yml) on
-`pull_request` (`opened`, `reopened`, `synchronize`, `closed`):
+Previews work for PRs from branches in the same repo **and** from forks. They
+run as two workflows, so a PR's code never runs with write access:
 
-1. Builds with
-   `PROTOWIKI_BASE=/<RepoName>/pr-preview/pr-<number>/` (trailing slash required).
-2. Deploys to `gh-pages` under `pr-preview/pr-<number>/` via
-   `rossjrw/pr-preview-action@v1`.
-3. Leaves a sticky comment on the PR with the preview link (and QR code).
-4. Removes the preview folder when the PR is closed.
+1. [`preview.yml`](../../../.github/workflows/preview.yml) (**Build PR
+   preview**) on `pull_request` (`opened`, `reopened`, `synchronize`, `closed`)
+   builds with `PROTOWIKI_BASE=/<RepoName>/pr-preview/pr-<number>/` (trailing
+   slash required) using a read-only token, and uploads `dist/` plus the PR
+   number as an artifact.
+2. [`preview-deploy.yml`](../../../.github/workflows/preview-deploy.yml)
+   (**Deploy PR preview**) on `workflow_run` downloads that artifact, checks the PR
+   number against the API (PR exists here, head commit matches the build), then:
+   - deploys to `gh-pages` under `pr-preview/pr-<number>/` via
+     `rossjrw/pr-preview-action@v1`, or removes that folder if the PR is closed;
+   - leaves or updates a sticky comment with the preview link (and QR code).
+
+Gotchas:
+
+- `workflow_run` workflows always run from the default branch's copy, so edits
+  to `preview-deploy.yml` only take effect once merged to `main`.
+- Fork PRs from first-time contributors wait for a maintainer to approve the
+  run (**Settings → Actions → General → Approval for running fork pull request
+  workflows from contributors**). Once approved and built, the preview is published on the
+  repo's `github.io` site, so review what a new contributor's PR does first.
+- Never add a checkout of PR code, `npm` commands or anything else that runs
+  artifact contents to `preview-deploy.yml`, and don't switch either workflow
+  back to `pull_request_target`.
+- `preview-deploy.yml` does need a checkout of the **default branch** (its
+  first step): the Pages deploy action inside `pr-preview-action` fails with
+  `git ... exit code 128` when the workspace isn't a git repo.
 
 Preview URL:
 
@@ -125,11 +145,12 @@ https://<owner>.github.io/<RepoName>/pr-preview/pr-<number>/
 
 **Preview deep links** (e.g. `…/pr-preview/pr-3/template-chrome`) work after a
 **main** deploy: GitHub only reads **root** `404.html`, which preview CI does not
-update. The root file redirects into the preview base via `sessionStorage`; the
-preview `index.html` restores the path before the router boots. Merging preview-only
-changes without deploying `main` leaves deep links broken until the next production
-deploy. Hard-refreshing a preview deep URL briefly hops through the gallery (no
-server-side SPA rewrite on GitHub Pages).
+update. The root file fetches the preview's `index.html` and writes it into the
+page in place, so the preview app boots on the original deep URL. Nothing is
+carried across a navigation (no `sessionStorage`), so it works in in-app webviews
+and privacy browsers too. Changes to the 404 script only take effect after the
+next production deploy. The response status stays HTTP 404 (no server-side SPA
+rewrite on GitHub Pages); browsers render it normally.
 
 ### Deploy path decision tree
 
@@ -233,8 +254,22 @@ Use this sentence starter in guided mode:
 | Scenario                                   | Workflow                                                | Result                                                                                                           |
 | ------------------------------------------ | ------------------------------------------------------- | ---------------------------------------------------------------------------------------------------------------- |
 | Push to `main` in any ProtoWiki-based repo | [`deploy.yml`](../../../.github/workflows/deploy.yml)   | Updates production site root                                                                                     |
-| PR inside same repo                        | [`preview.yml`](../../../.github/workflows/preview.yml) | Creates/removes `pr-preview/pr-<number>/`                                                                        |
-| External fork PR into upstream             | Not enabled by default in this strategy                 | Use template-first repo previews; upstream path is collaborator-only unless extra fork-preview workflow is added |
+| PR inside same repo                        | [`preview.yml`](../../../.github/workflows/preview.yml) → [`preview-deploy.yml`](../../../.github/workflows/preview-deploy.yml) | Creates/removes `pr-preview/pr-<number>/` (plus a `codex/stock/` subfolder when a Codex patch is committed)     |
+| Fork PR into upstream                      | Same two workflows                                      | Same as above; first-time contributors need a maintainer to approve the run first                              |
+
+## Codex patches in deploys
+
+If `patches/codex/` holds an unmerged Codex change, `npm ci` applies it and both
+workflows build with it:
+
+- **Production and PR previews** both run `npm run build`. With a committed patch:
+  patched at the deploy root, stock at `codex/stock/` (under `pr-preview/pr-N/`
+  for previews). The home-screen Codex settings popover shows which Codex you're
+  on and toggles to the sibling build.
+- Merging a branch with a committed patch ships patched Codex to production; run
+  `npm run codex:reset` first if you don't want that.
+
+See [`protowiki-codex-patching` → deploying](../protowiki-codex-patching/references/deploying-patches.md).
 
 ## Custom domain
 
@@ -254,10 +289,14 @@ https://<org>.github.io/ProtoWiki/                         ← gallery
 https://<org>.github.io/ProtoWiki/template-chrome          ← prototype
 https://<org>.github.io/ProtoWiki/template-chrome?theme=dark
 https://<org>.github.io/ProtoWiki/template-chrome?skin=mobile
+https://<org>.github.io/ProtoWiki/template-app-article?os=ios
+https://<org>.github.io/ProtoWiki/template-app-chrome?os=android&theme=dark
+https://<org>.github.io/ProtoWiki/template-app-article?os=auto
 ```
 
-The `?skin=` and `?theme=` URL params are handled at boot — paste them
-into review tickets to pin a specific preview.
+The `?skin=`, `?theme=`, and `?os=` URL params are handled at boot — paste them
+into review tickets to pin a specific preview. `?os=auto|ios|android` masks the
+saved App OS preference without changing it.
 
 ## Troubleshooting
 
@@ -267,9 +306,9 @@ into review tickets to pin a specific preview.
 - **404 or blank page on a route inside a PR preview.** Root `gh-pages/404.html`
   must come from a recent **main** deploy (preview workflows do not update it).
   Push or merge to `main`, wait for Pages, then hard-refresh the preview deep link.
-- **Preview deep link shows the gallery with `?template-…` in the URL.** That was
-  an older `?/` redirect experiment; current builds use `sessionStorage` and should
-  end on `…/pr-N/template-…` with no query hack.
+- **Preview deep link lands on the gallery at `…/pr-N/`.** The root `404.html` is
+  from an older `main` deploy that redirected via `sessionStorage` (lost in some
+  webviews / privacy browsers). Deploy `main` to get the in-place loader.
 - **Preview deep link always lands on the gallery (URL is only `…/pr-N/`).** Check that
   root `404.html` includes the pr-preview preamble and that restore skips deep paths on
   the 404 page (so `sessionStorage` survives). The preamble must also stop the

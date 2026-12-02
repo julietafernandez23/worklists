@@ -1,7 +1,6 @@
 ---
 name: codex-components
 description: Catalogue of every Codex Vue component shipped via @wikimedia/codex — what each component is for, the most common props/slots/events, and which ones to reach for in typical Wikipedia UI patterns. Use when you need a button, input, dialog, menu, message, card, tabs, lookup, etc., or when you're picking between similar components ("Lookup vs TypeaheadSearch?").
-license: MIT
 ---
 
 # Codex components
@@ -136,5 +135,5 @@ When in doubt, the canonical docs are at
 
 ProtoWiki composes these primitives into wrappers (`ChromeWrapper`,
 `SpecialPageWrapper`, `PlainWrapper`) and reader surfaces (`ArticleWrapper`,
-`ArticleRenderer`, `ArticleLive`, `ArticleSnapshot`, `ArticleCustom`, …; **`Search`** wraps `CdxTypeaheadSearch`). See
+`ArticleRenderer`, `ArticleLive`, `ArticleCustom`, …; **`Search`** wraps `CdxTypeaheadSearch`). See
 [`protowiki-components`](../protowiki-components/SKILL.md).
