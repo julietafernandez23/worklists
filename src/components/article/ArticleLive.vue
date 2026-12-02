@@ -170,6 +170,8 @@ const emit = defineEmits<{
   parserReady: [root: HTMLElement]
   /** Wiki page title once known (fixed prop, random pick, or REST-normalized title). */
   titleResolved: [title: string]
+  /** Visual editor finished publishing (in-place **`editable`** mode). */
+  vePublished: [html: string]
 }>()
 
 const effectiveEditable = computed(() => props.editable && !props.app)
@@ -357,6 +359,30 @@ watch(liveHtml, async (html) => {
   if (root) emit('parserReady', root)
 })
 
+watch(
+  () =>
+    [effectiveEditable.value, editing.value, liveHtml.value, veShellRef.value] as const,
+  async () => {
+    if (!effectiveEditable.value || editing.value || liveHtml.value === null) return
+    await nextTick()
+    setTimeout(() => {
+      const root = veShellRef.value?.parserRoot?.() ?? null
+      if (root) emit('parserReady', root)
+    }, 0)
+  },
+  { flush: 'post' },
+)
+
+function startVisualEditor(section: string | null = null) {
+  veShellRef.value?.startEditing?.(section)
+}
+
+function onVePublished(html: string) {
+  emit('vePublished', html)
+}
+
+defineExpose({ startVisualEditor })
+
 let detachReadSectionEdit: (() => void) | null = null
 watch(
   () =>
@@ -452,6 +478,7 @@ function onEditNavigate() {
         :lang="resolvedLang"
         :dir="props.dir"
         :theme="props.theme"
+        @published="onVePublished"
       />
     </ArticleWrapper>
   </VisualEditorPageLayout>

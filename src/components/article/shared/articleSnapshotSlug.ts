@@ -21,3 +21,12 @@ export function articleSnapshotSlug(wikiArticleTitle: string): string {
 
 /** Path to the snapshot fetch script (see **`protowiki-snapshot-data`**). */
 export const SNAPSHOT_FETCH_SCRIPT = '.agents/skills/wiki-snapshot-data/assets/fetch_page.py'
+
+/**
+ * Repo-root-relative shell command users can paste to snapshot this article.
+ * Used by **`ArticleSnapshot`** error UI (worklists fork).
+ */
+export function snapshotPullCommandLines(article: string, slug: string): string[] {
+  const titleArg = JSON.stringify(article.trim())
+  return [`python3 ${SNAPSHOT_FETCH_SCRIPT} ${titleArg} \\`, `  -o public/snapshots/${slug}.html`]
+}

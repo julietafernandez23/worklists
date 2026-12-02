@@ -17,10 +17,11 @@ import {
   cdxIconSearch,
   cdxIconSpeechBubbles,
   cdxIconStar,
+  cdxIconWikitext,
 } from '@wikimedia/codex-icons'
 
 import UserMenu from './UserMenu.vue'
-import { STICKY_HEADER_HEIGHT, stickyHeader } from './useStickyHeader'
+import { STICKY_HEADER_HEIGHT, stickyHeader, updateStickyHeaderVisibility } from './useStickyHeader'
 
 const props = defineProps<{
   title: string
@@ -37,8 +38,7 @@ const emit = defineEmits<{ bookmarkClick: []; editClick: [] }>()
  * keeps working when the article (and its header element) is swapped out.
  */
 function update() {
-  const header = document.querySelector('.pc-article .article-header')
-  stickyHeader.visible = !!header && header.getBoundingClientRect().bottom < 0
+  updateStickyHeaderVisibility()
 }
 
 onMounted(() => {
@@ -101,6 +101,9 @@ watch(
         <CdxButton weight="quiet" aria-label="Edit" @click="emit('editClick')">
           <CdxIcon :icon="cdxIconEdit" />
         </CdxButton>
+        <CdxButton weight="quiet" aria-label="View source">
+          <CdxIcon :icon="cdxIconWikitext" />
+        </CdxButton>
         <CdxButton class="pc-sticky-header__languages" weight="quiet">
           <CdxIcon :icon="cdxIconLanguage" />
           {{ languagesCount ?? 18 }} languages
@@ -144,8 +147,9 @@ watch(
   flex-shrink: 0;
 }
 
-.pc-sticky-header :deep(.cdx-button) {
-  color: var(--color-base, #202122);
+.pc-sticky-header :deep(.cdx-button),
+.pc-sticky-header :deep(.cdx-button .cdx-icon) {
+  color: var(--color-subtle, #54595d);
 }
 
 .pc-sticky-header__divider {
@@ -168,8 +172,9 @@ watch(
 .pc-sticky-header__languages.cdx-button {
   gap: var(--spacing-25, 4px);
   margin-inline-start: var(--spacing-50, 8px);
-  color: var(--color-base, #202122);
+  font-size: 14px;
   font-weight: var(--font-weight-bold, 700);
+  line-height: var(--line-height-small, 1.375);
 }
 
 .pc-sticky-header__user {

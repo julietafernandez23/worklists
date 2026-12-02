@@ -1,6 +1,8 @@
 <script setup lang="ts">
 import { computed, ref } from 'vue'
 import { CdxButton, CdxIcon, CdxPopover } from '@wikimedia/codex'
+
+import { useSaveTriggerPopoverAnchor } from './useSaveTriggerAnchor'
 import { cdxIconBookmark, cdxIconClose } from '@wikimedia/codex-icons'
 
 const open = defineModel<boolean>('open', { required: true })
@@ -12,7 +14,8 @@ const props = defineProps<{
 
 const emit = defineEmits<{ saveToCollection: [] }>()
 
-const anchor = ref<HTMLElement | null>(null)
+const fallbackAnchor = ref<HTMLElement | null>(null)
+const anchor = useSaveTriggerPopoverAnchor(open, fallbackAnchor)
 const bottomSheet = computed(() => (props.sheet ? 'responsive' : 'never') as 'responsive' | 'never')
 
 function onSaveToCollection() {
@@ -27,7 +30,7 @@ function onNotNow() {
 
 <template>
   <div class="ve-exit-invite-collection-popover-host">
-    <span ref="anchor" class="ve-exit-invite-collection-popover-host__anchor" aria-hidden="true" />
+    <span ref="fallbackAnchor" class="ve-exit-invite-collection-popover-host__anchor" aria-hidden="true" />
     <CdxPopover
       v-model:open="open"
       :anchor="anchor"

@@ -1,12 +1,12 @@
 <script setup lang="ts">
 /**
  * In-article save entry points, injected into the live article body:
- *  - a bookmark at the end of each section heading (shown on hover, or always once saved)
  *  - click a paragraph to select it → a bookmark button above its top-right corner
+ * Desktop: no per-section heading bookmark (article toolbar bookmark only).
  * Also scrolls to a section (with a brief flash) or passage opened from the Saved page.
  *
- * Mobile (Minerva): every section accordion starts closed; an open section shows
- * its edit and save icons side by side (both hidden while closed).
+ * Mobile (Minerva): every section accordion starts closed; only the edit icon
+ * shows when a section is expanded (no in-heading section save).
  * Saving itself is the parent's job: this only emits `request` with a target.
  */
 import { computed, onBeforeUnmount, ref, shallowRef, watch } from 'vue'
@@ -26,21 +26,17 @@ const props = defineProps<{
   focusExcerpt?: string
 }>()
 
-const emit = defineEmits<{ request: [target: SaveTarget] }>()
+const emit = defineEmits<{
+  request: [target: SaveTarget]
+}>()
 
 const { isSaved, items } = useCollections()
-
-/** End-matter headings don't get a save button. */
-const SKIP_SECTIONS =
-  /^(See_also|Notes|References|External_links|Further_reading|Bibliography|Sources|Citations|Works_cited|Footnotes)$/
 
 interface SectionMount {
   id: string
   heading: string
   el: HTMLElement
   imageUrl?: string
-  /** Minerva accordion heading: plain icon button beside the edit icon. */
-  mobile?: boolean
 }
 
 const isMobile = computed(() => globalSkin.value === 'mobile')
@@ -161,7 +157,7 @@ function selectParagraph(p: HTMLElement) {
     mount.style.right = `${p.getBoundingClientRect().right - firstLine.right}px`
   }
   // Phones: right under a section heading, centre the button on that heading's
-  // edit/save icons (a wrapped two-line heading puts them higher than usual).
+  // edit icon (a wrapped two-line heading puts it higher than usual).
   if (isMobile.value) {
     const heading = p.closest('.protowiki-mobile-section-body')?.previousElementSibling
     const icons = heading?.querySelector('.protowiki-mobile-h2__edit')
@@ -213,22 +209,6 @@ function onKeydown(event: KeyboardEvent) {
 document.addEventListener('pointerdown', onDocPointerDown)
 document.addEventListener('keydown', onKeydown)
 
-/**
- * First proper image in a heading's section (thumbnails, galleries), skipping
- * icons and flags by size, and infobox images (those belong to the article).
- */
-function sectionImage(heading: HTMLElement): string | undefined {
-  const section = heading.closest('section')
-  if (!section) return undefined
-  const img = [...section.querySelectorAll<HTMLImageElement>('figure img, .gallery img')].find(
-    (el) => Number(el.getAttribute('width') ?? el.width) >= 100 && !el.closest('.infobox'),
-  )
-  const src = img?.getAttribute('src')
-  if (!src) return undefined
-  // Parsoid thumbnails are protocol-relative (//upload.wikimedia.org/...).
-  return src.startsWith('//') ? `https:${src}` : src
-}
-
 // --- Injection ------------------------------------------------------------------
 
 /** Open the collapsed Minerva section that contains `el`, if any. */
@@ -272,11 +252,6 @@ function moveLeadImagesBelowInfobox(root: HTMLElement, attempt = 0) {
   }
 }
 
-/**
- * Minerva: ArticleRenderer rebuilds each h2 into an accordion row (chevron,
- * label, edit) just after render. Wait for that, close every section, and put
- * the save icon after the edit icon.
- */
 function injectMobile(root: HTMLElement, attempt = 0) {
   const pending = root.querySelector('section > h2:not(.protowiki-mobile-h2--ready)')
   if (pending && attempt < 40) {
@@ -284,19 +259,10 @@ function injectMobile(root: HTMLElement, attempt = 0) {
     return
   }
   moveLeadImagesBelowInfobox(root)
-  const found: SectionMount[] = []
   root.querySelectorAll<HTMLElement>('section > h2.protowiki-mobile-h2').forEach((h) => {
     if (h.getAttribute('aria-expanded') === 'true') h.click()
-    if (!h.id || SKIP_SECTIONS.test(h.id)) return
-    const heading = (h.querySelector('.protowiki-mobile-h2__label')?.textContent ?? '').trim()
-    const el = document.createElement('span')
-    el.className = 'pc-section-save-mount--mobile'
-    const editBtn = h.querySelector('.protowiki-mobile-h2__edit')
-    if (editBtn) editBtn.after(el)
-    else h.append(el)
-    found.push({ id: h.id, heading, el, imageUrl: sectionImage(h), mobile: true })
   })
-  sections.value = found
+  sections.value = []
   markSavedPassages()
   focusFromRoute(root)
 }
@@ -307,18 +273,7 @@ function inject(root: HTMLElement) {
     injectMobile(root)
     return
   }
-  const found: SectionMount[] = []
-  // Sub-sections (h3/h4) are nested <section>s in Parsoid output — they get one too.
-  root.querySelectorAll<HTMLElement>('section > :is(h2, h3, h4)[id]').forEach((h) => {
-    if (SKIP_SECTIONS.test(h.id)) return
-    const heading = (h.textContent ?? '').trim()
-    const el = document.createElement('span')
-    el.className = 'pc-section-save-mount'
-    h.classList.add('pc-section-heading')
-    h.append(el)
-    found.push({ id: h.id, heading, el, imageUrl: sectionImage(h) })
-  })
-  sections.value = found
+  sections.value = []
   markSavedPassages()
   focusFromRoute(root)
 }
@@ -412,27 +367,7 @@ defineExpose({ clearSelection })
 
 <template>
   <Teleport v-for="s in sections" :key="s.id" :to="s.el">
-    <!-- Mobile: same look and size as the accordion's edit icon. -->
-    <button
-      v-if="s.mobile"
-      type="button"
-      class="pc-mobile-section-save"
-      data-save-trigger
-      :aria-label="
-        isSaved(keyOf(sectionTarget(s)))
-          ? `Saved section: ${s.heading} — manage`
-          : `Save section: ${s.heading}`
-      "
-      :aria-pressed="isSaved(keyOf(sectionTarget(s)))"
-      @click.stop="emit('request', sectionTarget(s))"
-    >
-      <CdxIcon
-        :icon="isSaved(keyOf(sectionTarget(s))) ? cdxIconBookmark : cdxIconBookmarkOutline"
-        size="small"
-      />
-    </button>
     <CdxButton
-      v-else
       class="pc-section-save"
       :class="{ 'pc-section-save--saved': isSaved(keyOf(sectionTarget(s))) }"
       weight="quiet"
@@ -480,7 +415,38 @@ defineExpose({ clearSelection })
 .pc-article section > :is(h2, h3, h4).pc-section-heading {
   display: flex;
   align-items: baseline;
+  flex-wrap: wrap;
   gap: var(--spacing-50, 8px);
+}
+
+.pc-article .pc-section-heading__title {
+  min-width: 0;
+}
+
+.pc-article .mw-editsection.pc-section-editsection {
+  margin-inline-start: var(--spacing-25, 4px);
+  font-family: var(--font-family-sans, -apple-system, BlinkMacSystemFont, sans-serif);
+  font-size: var(--font-size-small, 0.875rem);
+  font-weight: var(--font-weight-normal, 400);
+  line-height: var(--line-height-small, 1.375);
+  white-space: nowrap;
+}
+
+.pc-article .mw-editsection.pc-section-editsection a {
+  color: var(--color-progressive, #36c);
+  text-decoration: none;
+}
+
+.pc-article .mw-editsection.pc-section-editsection a:hover {
+  text-decoration: underline;
+}
+
+.pc-article .mw-editsection-divider {
+  color: var(--color-subtle, #54595d);
+}
+
+.pc-article .mw-editsection-bracket {
+  color: var(--color-subtle, #54595d);
 }
 
 .pc-article .pc-section-save-mount {
@@ -581,54 +547,26 @@ defineExpose({ clearSelection })
 
 /* ---- Mobile (Minerva) accordion headings ---- */
 
-/* Closed sections show neither edit nor save (specific enough to beat the skin's edit rule). */
+/* Closed sections hide the edit control until expanded. */
 .pc-article
   .article[data-skin='mobile']
   .mw-parser-output
   .protowiki-mobile-h2--collapsed
-  .protowiki-mobile-h2__edit,
-.pc-article .protowiki-mobile-h2--collapsed .pc-section-save-mount--mobile {
+  .protowiki-mobile-h2__edit {
   display: none;
 }
 
-/* Edit and save side by side, same size: 32px targets around 16px icons. */
+/* Minerva-style section edit: 44×44 touch target, subtle icon. */
 .pc-article .article[data-skin='mobile'] .mw-parser-output .protowiki-mobile-h2__edit {
-  width: 32px;
-  height: 32px;
+  width: 44px;
+  height: 44px;
   margin-inline-start: 0;
+  color: var(--color-subtle, #54595d);
+  opacity: 1;
 }
 
 .pc-article .article[data-skin='mobile'] .mw-parser-output .protowiki-mobile-h2__edit svg {
-  width: 16px;
-  height: 16px;
-}
-
-.pc-section-save-mount--mobile {
-  display: inline-flex;
-  flex-shrink: 0;
-}
-
-.pc-mobile-section-save {
-  display: inline-flex;
-  align-items: center;
-  justify-content: center;
-  width: 32px;
-  height: 32px;
-  margin: 0;
-  padding: 0;
-  border: none;
-  border-radius: var(--border-radius-base, 2px);
-  background: transparent;
-  color: var(--color-base, #202122);
-  opacity: 0.7;
-  cursor: pointer;
-}
-
-.pc-mobile-section-save .cdx-icon {
-  color: inherit;
-}
-
-.pc-mobile-section-save[aria-pressed='true'] {
-  opacity: 1;
+  width: 20px;
+  height: 20px;
 }
 </style>

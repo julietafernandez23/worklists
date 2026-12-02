@@ -152,7 +152,7 @@ function goToSavedPages(): void {
           class="vector-chrome-header__brand-link"
           v-bind="
             props.prototypingSettings
-              ? { to: wordmarkMainPageLink, 'aria-label': 'Visit the main page' }
+              ? { to: wordmarkMainPageLink, 'aria-label': 'All prototypes' }
               : {}
           "
         >

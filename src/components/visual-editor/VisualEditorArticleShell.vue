@@ -45,6 +45,8 @@ const editing = defineModel<boolean>('editing', { default: false })
 const suggestionCount = defineModel<number | null>('suggestionCount', { default: null })
 const sidebarOpenModel = defineModel<boolean>('sidebarOpen', { default: false })
 
+const emit = defineEmits<{ published: [html: string] }>()
+
 const { navigateToWikiPrototype } = useWikiPrototypeNavigation()
 
 const editorOnly = computed(() => Boolean(props.readRoute))
@@ -69,6 +71,7 @@ const {
   onEditClick,
   onReadClick,
   exitEditForNavigation,
+  startEditing,
 } = useVisualEditorArticle({
   html: liveHtmlComputed,
   page: pageComputed,
@@ -123,9 +126,15 @@ function handleEditorExit() {
 function handlePublished(newHtml: string) {
   if (navigateToReadRoute()) return
   onPublished(newHtml)
+  emit('published', newHtml)
 }
 
-defineExpose({ exitEditForNavigation, onEditClick, onReadClick })
+function parserRoot(): HTMLElement | null {
+  const el = readerRef.value?.$el
+  return el instanceof HTMLElement ? el : null
+}
+
+defineExpose({ exitEditForNavigation, onEditClick, onReadClick, startEditing, parserRoot })
 </script>
 
 <template>

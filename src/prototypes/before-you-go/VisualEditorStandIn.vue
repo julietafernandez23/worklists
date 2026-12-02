@@ -1,9 +1,11 @@
 <script setup lang="ts">
 /**
  * Minimal Visual Editor stand-in (from event-promotion): Parsoid HTML in a
- * contenteditable surface plus a mobile-style toolbar. Prototype-only — not a real VE.
+ * contenteditable surface plus a toolbar. Desktop uses the article column width;
+ * mobile stays full-screen. Prototype-only — not a real VE.
  */
-import { ref, watch } from 'vue'
+import { computed, nextTick, ref, watch } from 'vue'
+import { globalSkin } from '@/theme'
 import { CdxButton, CdxDialog, CdxIcon, CdxProgressBar } from '@wikimedia/codex'
 import {
   cdxIconArrowNext,
@@ -20,6 +22,8 @@ import { wikimediaApiFetchHeaders } from '@/config'
 const props = defineProps<{
   article: string
   host?: string
+  /** When set, scroll the VE surface to this section heading id on load. */
+  sectionId?: string
   /** Called when Close is pressed with no user edits (in addition to emit). */
   onExitWithoutEdits?: () => void
 }>()
@@ -40,6 +44,8 @@ const contentRef = ref<HTMLElement | null>(null)
 const showPublishConfirm = ref(false)
 const discardDialogOpen = ref(false)
 const htmlCache = new Map<string, string>()
+
+const isMobileSkin = computed(() => globalSkin.value === 'mobile')
 
 /** VE stand-in edits body copy only — no infobox or lead hero / floated thumb in the surface. */
 function prepareVeBodyHtml(html: string): string {
@@ -108,6 +114,27 @@ watch(veHtml, (html) => {
   }
 })
 
+async function scrollToSection() {
+  const sectionId = props.sectionId?.trim()
+  if (!sectionId || !contentRef.value) return
+  await nextTick()
+  const escaped = CSS.escape(sectionId)
+  const target =
+    contentRef.value.querySelector<HTMLElement>(`:is(h2, h3, h4)#${escaped}`) ??
+    contentRef.value.querySelector<HTMLElement>(`[id="${sectionId}"]`)
+  if (!target) return
+  target.classList.add('ve__section-focus')
+  target.scrollIntoView({ block: 'start', behavior: 'smooth' })
+  window.setTimeout(() => target.classList.remove('ve__section-focus'), 2600)
+}
+
+watch(
+  () => [veHtml.value, props.sectionId] as const,
+  () => {
+    if (veHtml.value) void scrollToSection()
+  },
+)
+
 function onUserBeforeInput(event: InputEvent) {
   if (!event.isTrusted) return
   userDidEdit.value = true
@@ -145,26 +172,17 @@ function onPublish() {
 </script>
 
 <template>
-  <div class="ve">
+  <div
+    class="ve"
+    :class="isMobileSkin ? 've--mobile' : 've--desktop'"
+    :data-skin="globalSkin"
+  >
     <Transition name="ve-banner">
       <div v-if="showPublishConfirm" class="ve__confirm-banner">
         ✓ Your changes have been published.
         <CdxButton weight="quiet" size="small" @click="showPublishConfirm = false">Dismiss</CdxButton>
       </div>
     </Transition>
-
-    <div class="ve__body">
-      <CdxProgressBar v-if="veLoading" inline aria-label="Loading article" />
-      <!-- eslint-disable-next-line vue/no-v-html -->
-      <div
-        v-if="veHtml !== null"
-        ref="contentRef"
-        class="ve__content mw-parser-output"
-        contenteditable="true"
-        v-html="veHtml"
-        @beforeinput="onUserBeforeInput"
-      />
-    </div>
 
     <div class="ve__toolbar">
       <div class="ve__toolbar-item">
@@ -210,6 +228,19 @@ function onPublish() {
         <CdxIcon :icon="cdxIconArrowNext" />
       </CdxButton>
     </div>
+
+    <div class="ve__body">
+      <CdxProgressBar v-if="veLoading" inline aria-label="Loading article" />
+      <!-- eslint-disable-next-line vue/no-v-html -->
+      <div
+        v-if="veHtml !== null"
+        ref="contentRef"
+        class="ve__content mw-parser-output"
+        contenteditable="true"
+        v-html="veHtml"
+        @beforeinput="onUserBeforeInput"
+      />
+    </div>
   </div>
 
   <CdxDialog
@@ -242,14 +273,30 @@ function onPublish() {
 
 <style scoped>
 .ve {
+  display: flex;
+  flex-direction: column;
+  box-sizing: border-box;
+  background-color: var(--background-color-base);
+  font-family: var(--font-family-system-sans);
+}
+
+/* Full-screen overlay — Minerva-style mobile VE. */
+.ve--mobile {
   position: fixed;
   inset: 0;
   z-index: 40;
-  display: flex;
-  flex-direction: column;
   height: 100dvh;
-  background-color: var(--background-color-base);
-  font-family: var(--font-family-system-sans);
+}
+
+/* In-flow column — matches ArticleWrapper desktop width; site chrome stays visible. */
+.ve--desktop {
+  position: relative;
+  z-index: 0;
+  width: 100%;
+  max-width: calc(984px + 2 * var(--spacing-100, 16px));
+  margin-inline: auto;
+  padding-inline: var(--spacing-100, 16px);
+  padding-block: var(--spacing-150, 24px);
 }
 
 .ve__confirm-banner {
@@ -273,11 +320,34 @@ function onPublish() {
   transform: translateY(-4px);
 }
 
-.ve__body {
+.ve--mobile .ve__body {
   flex: 1;
   overflow-y: auto;
   padding: var(--spacing-100);
   padding-top: calc(52px + var(--spacing-100));
+}
+
+.ve--desktop .ve__body {
+  flex: 1;
+  min-width: 0;
+  padding: 0;
+  padding-top: var(--spacing-100, 16px);
+}
+
+.ve__content :deep(.ve__section-focus) {
+  animation: ve-section-focus 2.6s ease-out;
+}
+
+@keyframes ve-section-focus {
+  0%,
+  35% {
+    box-shadow: inset 0 0 0 3px var(--border-color-progressive, #36c);
+    background-color: var(--background-color-progressive-subtle, #eaf3ff);
+  }
+  100% {
+    box-shadow: none;
+    background-color: transparent;
+  }
 }
 
 .ve__content {
@@ -316,16 +386,27 @@ function onPublish() {
 }
 
 .ve__toolbar {
-  position: fixed;
-  top: 0;
-  left: 0;
-  right: 0;
-  z-index: 20;
   display: flex;
   align-items: stretch;
   padding: 0;
   border-bottom: var(--border-width-base) solid var(--border-color-subtle);
   background-color: var(--background-color-base);
+}
+
+.ve--mobile .ve__toolbar {
+  position: fixed;
+  top: 0;
+  left: 0;
+  right: 0;
+  z-index: 20;
+}
+
+.ve--desktop .ve__toolbar {
+  position: sticky;
+  top: 0;
+  z-index: 5;
+  width: 100%;
+  margin-block-end: var(--spacing-50, 8px);
 }
 
 .ve__toolbar-item {

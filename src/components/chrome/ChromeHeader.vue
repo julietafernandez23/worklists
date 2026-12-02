@@ -141,7 +141,7 @@ const minervaMiddle = computed((): HeaderItem[] | undefined => {
                   {
                     class: 'minerva-chrome-header__brand',
                     to: wordmarkMainPageLink.value,
-                    'aria-label': 'Visit the main page',
+                    'aria-label': 'All prototypes',
                   },
                   logo,
                 )

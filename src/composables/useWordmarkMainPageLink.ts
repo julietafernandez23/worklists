@@ -9,12 +9,15 @@ export const WIKIPEDIA_MAIN_PAGE_TITLE = 'Main Page'
 /** Gallery route for the Main Page template — canonical URL has no **`?title=`**. */
 export const MAIN_PAGE_TEMPLATE_PATH = '/template-main-page'
 
-/** Router **`to`** for the Wikipedia wordmark — the Main Page template, appearance query only. */
+/** Prototype index (home gallery). */
+export const PROTOTYPE_GALLERY_PATH = '/'
+
+/** Router **`to`** for the Wikipedia wordmark — prototype gallery; skin/theme query preserved. */
 export function useWordmarkMainPageLink() {
   const route = useRoute()
 
   return computed(() => ({
-    path: MAIN_PAGE_TEMPLATE_PATH,
+    path: PROTOTYPE_GALLERY_PATH,
     query: preservedQueryFromLocationQuery(route.query),
   }))
 }

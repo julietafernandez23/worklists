@@ -121,9 +121,8 @@ function enhanceMobileSectionHeadings(root: HTMLElement, app: boolean) {
     if (!parent || parent.tagName !== 'SECTION') return
 
     const canCollapse = !app || sectionHeadingMatches(h2, APP_END_MATTER)
-    // In an app article only the end matter collapses, and closed is its
-    // resting state.
-    const startCollapsed = canCollapse && app
+    // Collapsible sections start closed (Minerva web accordion; app end matter).
+    const startCollapsed = canCollapse
 
     const titleText = h2.textContent?.trim() ?? ''
     h2.textContent = ''

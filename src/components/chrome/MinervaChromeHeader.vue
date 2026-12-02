@@ -150,7 +150,7 @@ function isExternalHref(href: string): boolean {
           class="minerva-chrome-header__brand"
           v-bind="
             props.prototypingSettings
-              ? { to: wordmarkMainPageLink, 'aria-label': 'Visit the main page' }
+              ? { to: wordmarkMainPageLink, 'aria-label': 'All prototypes' }
               : {}
           "
         >

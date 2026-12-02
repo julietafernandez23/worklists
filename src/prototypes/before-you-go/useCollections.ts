@@ -264,7 +264,6 @@ const SEED_COLLECTIONS: (Omit<Collection, 'updatedAt'> & { keys: string[] })[] =
 const OPENING_ARTICLE_CANDIDATES = [
   'Blue-gray tanager',
   'Resplendent quetzal',
-  'Wet Leg',
   'Koala',
   'Platypus',
   'Echidna',
@@ -372,7 +371,17 @@ function initialState(): State {
   // Saved before collections tracked "last modified": keep their current order.
   const now = Date.now()
   stored.collections.forEach((c, i) => (c.updatedAt ??= now - i * 60_000))
+  if (bare) {
+    stored.startArticle = pickOpeningArticle(stored.collections.length > 0)
+  }
   return stored
+}
+
+/** New random landing article (collections / saves stay as-is). */
+export function rollOpeningArticle(state: State): string {
+  const next = pickOpeningArticle(state.collections.length > 0)
+  state.startArticle = next
+  return next
 }
 
 const state = reactive<State>(initialState())
@@ -613,6 +622,10 @@ export function useCollections() {
     Object.assign(state, seedState(withCollections))
   }
 
+  function pickNewOpeningArticle(): string {
+    return rollOpeningArticle(state)
+  }
+
   return {
     collections,
     items,
@@ -634,6 +647,7 @@ export function useCollections() {
     findPassage,
     summary,
     resetDemo,
+    pickNewOpeningArticle,
     startArticle,
     onboarding,
   }

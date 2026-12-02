@@ -50,6 +50,74 @@ export function useVisualEditorArticle(options: UseVisualEditorArticleOptions) {
 
   const displayHtml = computed(() => publishedHtml.value ?? html.value)
 
+  /** Desktop read scroll to restore after inline VE (toolbar offset aligns with `VeEditor.scrollToSection`). */
+  const DESKTOP_READ_SCROLL_OFFSET = 58
+
+  type ReadScrollSnapshot = { y: number; section: string | null }
+  let readScrollSnapshot: ReadScrollSnapshot | null = null
+  let veHistoryActive = false
+  let ignoreNextPopstate = false
+
+  function restoreReadScrollAfterExit() {
+    const snapshot = readScrollSnapshot
+    readScrollSnapshot = null
+    if (!snapshot || isMobile.value) return
+
+    void nextTick(() => {
+      requestAnimationFrame(() => {
+        requestAnimationFrame(() => {
+          const root = readerRef.value?.$el
+          if (!(root instanceof HTMLElement)) {
+            window.scrollTo({ top: snapshot.y })
+            return
+          }
+          if (snapshot.section) {
+            const heading = root.querySelector<HTMLElement>(
+              `section[data-mw-section-id="${CSS.escape(snapshot.section)}"] > :is(h2, h3, h4, h5, h6)`,
+            )
+            if (heading) {
+              const top =
+                heading.getBoundingClientRect().top + window.scrollY - DESKTOP_READ_SCROLL_OFFSET
+              window.scrollTo({ top: Math.max(0, top) })
+              return
+            }
+          }
+          window.scrollTo({ top: snapshot.y })
+        })
+      })
+    })
+  }
+
+  function pushVeHistoryEntry() {
+    if (editorOnly?.value || typeof window === 'undefined') return
+    history.pushState({ protowikiVe: true }, '')
+    veHistoryActive = true
+  }
+
+  function popVeHistoryEntry() {
+    if (!veHistoryActive || typeof window === 'undefined') return
+    veHistoryActive = false
+    ignoreNextPopstate = true
+    history.back()
+  }
+
+  function onPopState() {
+    if (ignoreNextPopstate) {
+      ignoreNextPopstate = false
+      return
+    }
+    if (!editing.value) return
+    veHistoryActive = false
+    requestStopEditing()
+  }
+
+  function finishStopEditing() {
+    if (editorOnly?.value) return
+    editing.value = false
+    sidebarOpen.value = false
+    restoreReadScrollAfterExit()
+  }
+
   function resetForNewArticle() {
     if (!editorOnly?.value) editing.value = false
     sidebarOpen.value = false
@@ -60,16 +128,19 @@ export function useVisualEditorArticle(options: UseVisualEditorArticleOptions) {
 
   function startEditing(section: string | null = null) {
     if (!page.value || editing.value) return
+    if (!isMobile.value) {
+      readScrollSnapshot = { y: window.scrollY, section }
+    }
     editSection.value = section
     editKey.value++
     editing.value = true
+    pushVeHistoryEntry()
     if (isMobile.value) window.scrollTo({ top: 0 })
   }
 
   function stopEditing() {
-    if (editorOnly?.value) return
-    editing.value = false
-    sidebarOpen.value = false
+    finishStopEditing()
+    popVeHistoryEntry()
   }
 
   function requestStopEditing() {
@@ -153,8 +224,10 @@ export function useVisualEditorArticle(options: UseVisualEditorArticleOptions) {
   )
   updateToastOffset()
   window.addEventListener('scroll', updateToastOffset, { passive: true })
+  window.addEventListener('popstate', onPopState)
   onBeforeUnmount(() => {
     window.removeEventListener('scroll', updateToastOffset)
+    window.removeEventListener('popstate', onPopState)
     document.documentElement.classList.remove('ve-template-vector')
     document.documentElement.style.removeProperty('--ve-toast-top')
   })

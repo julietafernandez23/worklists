@@ -1,6 +1,8 @@
 <script setup lang="ts">
 import { computed, ref } from 'vue'
 import { RouterLink } from 'vue-router'
+
+import { useSaveTriggerPopoverAnchor } from './useSaveTriggerAnchor'
 import { CdxButton, CdxIcon, CdxPopover } from '@wikimedia/codex'
 import { cdxIconClose } from '@wikimedia/codex-icons'
 
@@ -18,7 +20,8 @@ const props = defineProps<{
 
 const emit = defineEmits<{ undo: [] }>()
 
-const anchor = ref<HTMLElement | null>(null)
+const fallbackAnchor = ref<HTMLElement | null>(null)
+const anchor = useSaveTriggerPopoverAnchor(open, fallbackAnchor)
 const collectionTo = computed(() => `${SAVED_PATH}?collection=${props.collectionId}`)
 
 const bottomSheet = computed(() => (props.sheet ? 'responsive' : 'never') as 'responsive' | 'never')
@@ -39,7 +42,7 @@ function onClose() {
 
 <template>
   <div class="ve-exit-edit-later-popover-host">
-    <span ref="anchor" class="ve-exit-edit-later-popover-host__anchor" aria-hidden="true" />
+    <span ref="fallbackAnchor" class="ve-exit-edit-later-popover-host__anchor" aria-hidden="true" />
     <CdxPopover
       v-model:open="open"
       :anchor="anchor"

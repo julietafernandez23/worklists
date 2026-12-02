@@ -7,17 +7,12 @@ definePage({
   },
 })
 
+import { preservedQueryFromLocationQuery } from '@/appearance/url-query'
 import { computed, nextTick, ref, shallowRef, watch } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
-import { CdxButton, CdxIcon } from '@wikimedia/codex'
-import {
-  cdxIconBookmark,
-  cdxIconBookmarkOutline,
-  cdxIconEllipsis,
-  cdxIconStar,
-} from '@wikimedia/codex-icons'
-
 import ArticleLive from '@/components/article/ArticleLive.vue'
+import { useConfig } from '@/composables/useConfig'
+import { normalizeWikiPageTitleInput, pageListContains } from '@/config'
 import { globalSkin } from '@/theme'
 import CreateCollectionDialog from './CreateCollectionDialog.vue'
 import InArticleSaves from './InArticleSaves.vue'
@@ -27,7 +22,9 @@ import StickyHeader from './StickyHeader.vue'
 import VeExitChooseSavePopover from './VeExitChooseSavePopover.vue'
 import VeExitEditLaterPopover from './VeExitEditLaterPopover.vue'
 import VeExitInviteCollectionPopover from './VeExitInviteCollectionPopover.vue'
-import VisualEditorStandIn from './VisualEditorStandIn.vue'
+import { setVeExitSavePopoverAnchor } from './useSaveTriggerAnchor'
+import { wirePrototypeBookmark } from './wirePrototypeBookmark'
+import { updateStickyHeaderVisibility } from './useStickyHeader'
 import {
   ARTICLE_PATH,
   keyOf,
@@ -56,18 +53,39 @@ const {
   createCollection,
   collections,
   explorations,
+  pickNewOpeningArticle,
 } = useCollections()
 const { show, dismiss } = useToast()
+const { currentUserPageLists, toggleCurrentUserPageInList } = useConfig()
+
+/** Filled bookmark in ArticleHeader matches prototype save (reading list). */
+function syncArticleBookmarkChrome(title: string) {
+  const pageTitle = normalizeWikiPageTitleInput(title)
+  if (pageListContains(currentUserPageLists.value.readingList, pageTitle)) return
+  toggleCurrentUserPageInList('readingList', pageTitle, { prepend: true })
+}
 
 const article = computed(() => normalizeTitle(String(route.query.title || startArticle.value)))
 const saved = computed(() => isSaved(article.value))
 
-/** Bare entry links seed a random article — reflect it in the URL without re-seeding. */
+/**
+ * Gallery / bare links (no `?title=`) → new random animal article each time.
+ * Saved-item links (`?title=` ± `section` / `passage`) keep the requested article.
+ */
 watch(
-  () => route.query.title,
-  (title) => {
-    if (title) return
-    void router.replace({ path: ARTICLE_PATH, query: { title: startArticle.value } })
+  () =>
+    [route.path, route.query.title, route.query.section, route.query.passage] as const,
+  () => {
+    const onArticle = route.path.replace(/\/$/, '') === ARTICLE_PATH
+    if (!onArticle) return
+    if (route.query.section || route.query.passage) return
+    if (route.query.title) return
+
+    const next = pickNewOpeningArticle()
+    void router.replace({
+      path: ARTICLE_PATH,
+      query: { ...preservedQueryFromLocationQuery(route.query), title: next },
+    })
   },
   { immediate: true },
 )
@@ -87,7 +105,12 @@ const popoverMode = ref<'added' | 'manage'>('added')
 const popoverTarget = ref<SaveTarget>({ kind: 'article', title: article.value })
 const popoverAddedTo = ref<{ id: string; name: string } | null>(null)
 const dialogOpen = ref(false)
-const veMode = ref(false)
+const editing = ref(false)
+const articleLiveRef = ref<InstanceType<typeof ArticleLive> | null>(null)
+/** Skip the “before you go” flow when leaving edit after a successful publish. */
+const suppressVeExitPopover = ref(false)
+/** How VE was opened — drives which bookmark anchors VE-exit popovers. */
+const veEditEntry = ref<'toolbar' | 'section' | 'sticky'>('toolbar')
 const veExitPopoverOpen = ref(false)
 const veExitChooseSaveOpen = ref(false)
 const veExitInviteCollectionOpen = ref(false)
@@ -96,13 +119,14 @@ const veExitCollectionId = ref('')
 const veExitCollectionName = ref(EDIT_LATER_COLLECTION)
 
 watch(article, () => {
+  suppressVeExitPopover.value = true
   popoverOpen.value = false
   popoverAddedTo.value = null
   veExitPopoverOpen.value = false
   veExitChooseSaveOpen.value = false
   veExitInviteCollectionOpen.value = false
   parserRoot.value = null
-  veMode.value = false
+  editing.value = false
   window.scrollTo(0, 0)
 })
 
@@ -120,20 +144,84 @@ watch(
     veExitInviteCollectionOpen.value = false
     popoverOpen.value = false
     popoverAddedTo.value = null
-    veMode.value = false
+    editing.value = false
     veExitUndoKey.value = null
   },
 )
 
-function openVisualEditor() {
-  popoverOpen.value = false
-  dismiss()
-  veMode.value = true
+function mwSectionForHeadingAnchor(root: HTMLElement | null, anchorId: string): string | null {
+  if (!root || !anchorId.trim()) return null
+  const escaped = CSS.escape(anchorId)
+  const heading = root.querySelector<HTMLElement>(`:is(h2,h3,h4)#${escaped}`)
+  return heading?.closest('section[data-mw-section-id]')?.getAttribute('data-mw-section-id') ?? null
 }
 
-function closeVisualEditor() {
-  veMode.value = false
+function openVisualEditor(opts?: {
+  sectionAnchorId?: string
+  sectionMwId?: string | null
+  entry?: 'toolbar' | 'sticky'
+}) {
+  popoverOpen.value = false
+  dismiss()
+  const sectionMw =
+    opts?.sectionMwId ??
+    (opts?.sectionAnchorId ? mwSectionForHeadingAnchor(parserRoot.value, opts.sectionAnchorId) : null)
+  veEditEntry.value = sectionMw != null ? 'section' : (opts?.entry ?? 'toolbar')
+  void nextTick(() => articleLiveRef.value?.startVisualEditor(sectionMw))
 }
+
+function onParserReady(root: HTMLElement) {
+  parserRoot.value = root
+  wirePrototypeBookmark(onBookmarkClick, saved.value)
+  root.addEventListener(
+    'click',
+    (event) => {
+      const t = event.target as Element
+      if (t.closest('.ve-section-edit, .protowiki-mobile-h2__edit')) {
+        veEditEntry.value = 'section'
+      }
+    },
+    true,
+  )
+}
+
+function configureVeExitPopoverAnchor() {
+  if (veEditEntry.value === 'section') {
+    setVeExitSavePopoverAnchor('sticky-or-toolbar')
+  } else if (veEditEntry.value === 'toolbar') {
+    setVeExitSavePopoverAnchor('toolbar')
+  } else {
+    setVeExitSavePopoverAnchor('sticky-or-toolbar')
+  }
+}
+
+async function openVeExitPopover(open: { value: boolean }) {
+  configureVeExitPopoverAnchor()
+  editing.value = false
+  await nextTick()
+  wirePrototypeBookmark(onBookmarkClick, saved.value)
+  updateStickyHeaderVisibility()
+  await nextTick()
+  open.value = true
+}
+
+function onVePublished() {
+  suppressVeExitPopover.value = true
+}
+
+watch(editing, (now, prev) => {
+  if (prev && !now) {
+    if (suppressVeExitPopover.value) {
+      suppressVeExitPopover.value = false
+      return
+    }
+    void onVeExitWithoutEdits()
+  }
+})
+
+watch([saved, parserRoot, editing], () => {
+  if (!editing.value) wirePrototypeBookmark(onBookmarkClick, saved.value)
+})
 
 function ensureEditLaterCollection(): Collection {
   const existing = collections.value.find(
@@ -143,10 +231,11 @@ function ensureEditLaterCollection(): Collection {
 }
 
 /** Left the editor without publishing → optional Edit later toast / popover exploration. */
-function onVeExitWithoutEdits() {
-  veMode.value = false
+async function onVeExitWithoutEdits() {
   const mode = explorations.veExitEditLater
-  if (mode === 'off') return
+  if (mode === 'off') {
+    return
+  }
 
   popoverOpen.value = false
   dismiss()
@@ -155,12 +244,12 @@ function onVeExitWithoutEdits() {
     const collection = ensureEditLaterCollection()
     veExitCollectionId.value = collection.id
     veExitCollectionName.value = collection.name
-    veExitChooseSaveOpen.value = true
+    await openVeExitPopover(veExitChooseSaveOpen)
     return
   }
 
   if (mode === 'invite-collection-ui') {
-    veExitInviteCollectionOpen.value = true
+    await openVeExitPopover(veExitInviteCollectionOpen)
     return
   }
 
@@ -190,7 +279,7 @@ function onVeExitWithoutEdits() {
   veExitUndoKey.value = key
   veExitCollectionId.value = collection.id
   veExitCollectionName.value = collection.name
-  veExitPopoverOpen.value = true
+  await openVeExitPopover(veExitPopoverOpen)
 }
 
 async function onVeInviteCollectionSave() {
@@ -203,26 +292,22 @@ function onVeExitChooseSave() {
   const target: SaveTarget = { kind: 'article', title: article.value }
   save(target)
   addToCollection(target, collection.id)
+  syncArticleBookmarkChrome(article.value)
+  void nextTick(() => wirePrototypeBookmark(onBookmarkClick, true))
   show({
-    variant: 'snackbar',
-    type: 'notice',
-    text: `${article.value} added to `,
+    type: 'success',
+    text: `${labelOf(target)} has been added to `,
     link: {
       label: collection.name,
       to: `${SAVED_PATH}?collection=${collection.id}`,
     },
     persistent: true,
-    dismissable: true,
   })
 }
 
 function onVeExitPopoverUndo() {
   if (veExitUndoKey.value) unsave(veExitUndoKey.value)
   veExitUndoKey.value = null
-}
-
-function onVeDiscardEdits() {
-  veMode.value = false
 }
 
 /** Non-article namespaces — these open on Wikipedia instead of in the prototype. */
@@ -319,48 +404,16 @@ function onCollectionCreated(collection: Collection) {
 <template>
   <!-- SavedChrome stays mounted so save toasts work while the VE overlay is open. -->
   <SavedChrome>
-    <div v-show="!veMode" class="pc-article" @click="onArticleClick">
-      <ArticleLive :article="article" @edit-click="openVisualEditor" @parser-ready="parserRoot = $event">
-        <!-- Mobile (Minerva) icon toolbar: the star becomes the save bookmark. -->
-        <template #header-mobile-watch>
-          <button
-            type="button"
-            class="pc-mobile-bookmark"
-            data-save-trigger
-            :aria-label="saved ? 'Saved — manage' : 'Save this article'"
-            :aria-pressed="saved"
-            :aria-expanded="popoverOpen"
-            @click="onBookmarkClick"
-          >
-            <CdxIcon :icon="saved ? cdxIconBookmark : cdxIconBookmarkOutline" />
-          </button>
-        </template>
-        <template #header-actions>
-          <a href="#" class="pc-action pc-action--active" aria-current="true" @click.prevent
-            >Read</a
-          >
-          <a href="#" class="pc-action" @click.prevent="openVisualEditor">Edit</a>
-          <a href="#" class="pc-action" @click.prevent>Edit source</a>
-          <a href="#" class="pc-action" @click.prevent>View history</a>
-          <a href="#" class="pc-action pc-action--watch" @click.prevent>
-            <CdxIcon :icon="cdxIconStar" size="x-small" />Watch
-          </a>
-          <CdxButton
-            class="pc-bookmark"
-            weight="quiet"
-            data-save-trigger
-            :aria-label="saved ? 'Saved — manage' : 'Save this article'"
-            :aria-pressed="saved"
-            :aria-expanded="popoverOpen"
-            @click="onBookmarkClick"
-          >
-            <CdxIcon :icon="saved ? cdxIconBookmark : cdxIconBookmarkOutline" />
-          </CdxButton>
-          <CdxButton class="pc-more" weight="quiet" aria-label="More options">
-            <CdxIcon class="pc-more__icon" :icon="cdxIconEllipsis" />
-          </CdxButton>
-        </template>
-      </ArticleLive>
+    <div class="pc-article" @click="onArticleClick">
+      <ArticleLive
+        ref="articleLiveRef"
+        v-model:editing="editing"
+        editable
+        :article="article"
+        :saved-pages-route="SAVED_PATH"
+        @parser-ready="onParserReady"
+        @ve-published="onVePublished"
+      />
       <InArticleSaves
         :root="parserRoot"
         :title="article"
@@ -372,12 +425,12 @@ function onCollectionCreated(collection: Collection) {
 
     <!-- Desktop only, like Vector 2022's own sticky header. -->
     <StickyHeader
-      v-if="globalSkin === 'desktop' && !veMode"
+      v-if="globalSkin === 'desktop' && !editing"
       :title="article"
       :saved="saved"
       :popover-open="popoverOpen"
       @bookmark-click="onBookmarkClick"
-      @edit-click="openVisualEditor"
+      @edit-click="openVisualEditor({ entry: 'sticky' })"
     />
 
     <template #panel>
@@ -411,14 +464,6 @@ function onCollectionCreated(collection: Collection) {
       />
     </template>
   </SavedChrome>
-
-  <VisualEditorStandIn
-    v-if="veMode"
-    :article="article"
-    :on-exit-without-edits="onVeExitWithoutEdits"
-    @publish="closeVisualEditor"
-    @discard="onVeDiscardEdits"
-  />
 
   <CreateCollectionDialog v-model:open="dialogOpen" @created="onCollectionCreated" />
 </template>
