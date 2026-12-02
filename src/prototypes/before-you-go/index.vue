@@ -58,15 +58,50 @@ const {
 const { show, dismiss } = useToast()
 const { currentUserPageLists, toggleCurrentUserPageInList } = useConfig()
 
-/** Filled bookmark in ArticleHeader matches prototype save (reading list). */
+/** Article toolbar bookmark fill — per visit only (redo save / VE-exit demos). */
+const bookmarkChromeSaved = ref(false)
+
 function syncArticleBookmarkChrome(title: string) {
   const pageTitle = normalizeWikiPageTitleInput(title)
   if (pageListContains(currentUserPageLists.value.readingList, pageTitle)) return
   toggleCurrentUserPageInList('readingList', pageTitle, { prepend: true })
 }
 
+function clearArticleBookmarkChrome(title: string) {
+  const pageTitle = normalizeWikiPageTitleInput(title)
+  if (!pageListContains(currentUserPageLists.value.readingList, pageTitle)) return
+  toggleCurrentUserPageInList('readingList', pageTitle)
+}
+
+function markArticleBookmarkChromeSaved(title: string) {
+  bookmarkChromeSaved.value = true
+  syncArticleBookmarkChrome(title)
+}
+
+function resetArticleBookmarkChrome(title: string) {
+  bookmarkChromeSaved.value = false
+  clearArticleBookmarkChrome(title)
+}
+
 const article = computed(() => normalizeTitle(String(route.query.title || startArticle.value)))
 const saved = computed(() => isSaved(article.value))
+
+/** Each navigation to the article page starts with an outline bookmark. */
+watch(
+  () => {
+    const onArticle = route.path.replace(/\/$/, '') === ARTICLE_PATH
+    if (!onArticle) return null
+    return `${route.path}|${String(route.query.title ?? '')}`
+  },
+  (path) => {
+    if (!path) return
+    resetArticleBookmarkChrome(article.value)
+    void nextTick(() => {
+      if (!editing.value) wirePrototypeBookmark(onBookmarkClick, bookmarkChromeSaved.value)
+    })
+  },
+  { immediate: true },
+)
 
 /**
  * Gallery / bare links (no `?title=`) → new random animal article each time.
@@ -172,7 +207,7 @@ function openVisualEditor(opts?: {
 
 function onParserReady(root: HTMLElement) {
   parserRoot.value = root
-  wirePrototypeBookmark(onBookmarkClick, saved.value)
+  wirePrototypeBookmark(onBookmarkClick, bookmarkChromeSaved.value)
   root.addEventListener(
     'click',
     (event) => {
@@ -199,7 +234,7 @@ async function openVeExitPopover(open: { value: boolean }) {
   configureVeExitPopoverAnchor()
   editing.value = false
   await nextTick()
-  wirePrototypeBookmark(onBookmarkClick, saved.value)
+  wirePrototypeBookmark(onBookmarkClick, bookmarkChromeSaved.value)
   updateStickyHeaderVisibility()
   await nextTick()
   open.value = true
@@ -219,8 +254,8 @@ watch(editing, (now, prev) => {
   }
 })
 
-watch([saved, parserRoot, editing], () => {
-  if (!editing.value) wirePrototypeBookmark(onBookmarkClick, saved.value)
+watch([bookmarkChromeSaved, parserRoot, editing], () => {
+  if (!editing.value) wirePrototypeBookmark(onBookmarkClick, bookmarkChromeSaved.value)
 })
 
 function ensureEditLaterCollection(): Collection {
@@ -258,6 +293,7 @@ async function onVeExitWithoutEdits() {
   const key = keyOf(target)
   save(target)
   addToCollection(target, collection.id)
+  markArticleBookmarkChromeSaved(article.value)
 
   if (mode === 'toast') {
     show(
@@ -292,7 +328,7 @@ function onVeExitChooseSave() {
   const target: SaveTarget = { kind: 'article', title: article.value }
   save(target)
   addToCollection(target, collection.id)
-  syncArticleBookmarkChrome(article.value)
+  markArticleBookmarkChromeSaved(article.value)
   void nextTick(() => wirePrototypeBookmark(onBookmarkClick, true))
   show({
     type: 'success',
@@ -364,6 +400,7 @@ async function requestSave(target: SaveTarget) {
     popoverMode.value = 'manage'
   } else {
     save(target)
+    if (target.kind === 'article') markArticleBookmarkChromeSaved(target.title)
     popoverMode.value = 'added'
     if (onboarding.value === 'waiting') onboarding.value = 'armed'
   }
@@ -427,7 +464,7 @@ function onCollectionCreated(collection: Collection) {
     <StickyHeader
       v-if="globalSkin === 'desktop' && !editing"
       :title="article"
-      :saved="saved"
+      :saved="bookmarkChromeSaved"
       :popover-open="popoverOpen"
       @bookmark-click="onBookmarkClick"
       @edit-click="openVisualEditor({ entry: 'sticky' })"
