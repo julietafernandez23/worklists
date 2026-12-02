@@ -1,1 +1,0 @@
-import{d as r,u as a,q as n,s as u,o as c,i}from"./index-D4nho3P6.js";import{S as m}from"./useCollections-BreixyD1.js";const d=r({__name:"index",setup(p){const t=a(),o=n();return u(()=>{const{title:s,...e}=t.query;o.replace({path:m,query:{...e,from:"milestone-email"}})}),(s,e)=>(c(),i("span"))}});export{d as default};
