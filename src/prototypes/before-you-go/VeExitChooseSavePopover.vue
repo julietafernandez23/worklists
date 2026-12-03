@@ -4,9 +4,7 @@ import { computed, ref } from 'vue'
 import { useSaveTriggerPopoverAnchor } from './useSaveTriggerAnchor'
 import { RouterLink } from 'vue-router'
 import { CdxButton, CdxIcon, CdxPopover } from '@wikimedia/codex'
-import { cdxIconBookmarkOutline } from '@wikimedia/codex-icons'
-
-import { globalSkin } from '@/theme'
+import { cdxIconBookmark, cdxIconClose } from '@wikimedia/codex-icons'
 
 import { SAVED_PATH } from './useCollections'
 
@@ -29,12 +27,6 @@ const bottomSheetMode = computed(
   () => props.useBottomSheet ?? ('never' as const),
 )
 
-const showSheetHeaderIcon = computed(() => {
-  if (bottomSheetMode.value === 'always') return true
-  if (bottomSheetMode.value === 'responsive') return globalSkin.value === 'mobile'
-  return false
-})
-
 function onSave() {
   emit('save')
   open.value = false
@@ -55,24 +47,31 @@ function onNotNow() {
       :use-bottom-sheet="bottomSheetMode"
       hide-backdrop
       placement="bottom-end"
+      close-button-label="Close"
     >
       <template #header>
-        <CdxIcon
-          v-if="showSheetHeaderIcon"
-          class="cdx-popover__header__icon ve-exit-choose-save-popover__header-icon"
-          :icon="cdxIconBookmarkOutline"
-        />
         <p class="cdx-popover__header__title ve-exit-choose-save-popover__title">
-          Want to edit this article later?
+          Not ready to edit?
         </p>
+        <div class="cdx-popover__header__button-wrapper">
+          <CdxButton
+            class="cdx-popover__header__close-button"
+            weight="quiet"
+            type="button"
+            aria-label="Close"
+            @click="onNotNow"
+          >
+            <CdxIcon :icon="cdxIconClose" />
+          </CdxButton>
+        </div>
       </template>
 
       <p class="ve-exit-choose-save-popover__body">
-        Save it to your
-        <RouterLink class="ve-exit-choose-save-popover__link" :to="collectionTo">{{
+        Save this article to an
+        "<RouterLink class="ve-exit-choose-save-popover__link" :to="collectionTo">{{
           collectionName
-        }}</RouterLink>
-        collection so you can easily find it and return to contribute.
+        }}</RouterLink>"
+        collection so you can easily return and contribute.
       </p>
 
       <template #footer>
@@ -83,6 +82,7 @@ function onNotNow() {
             action="progressive"
             @click="onSave"
           >
+            <CdxIcon :icon="cdxIconBookmark" />
             Save article
           </CdxButton>
           <CdxButton class="cdx-popover__footer__default-action" @click="onNotNow">
@@ -117,14 +117,10 @@ function onNotNow() {
   margin: 0;
 }
 
-.ve-exit-choose-save-popover__header-icon {
-  flex-shrink: 0;
-  color: var(--color-base, #202122);
-}
-
 .ve-exit-choose-save-popover__link {
   color: inherit;
   font-weight: inherit;
+  font-style: normal;
   text-decoration: none;
 }
 
@@ -135,6 +131,7 @@ function onNotNow() {
 .ve-exit-choose-save-popover__body {
   margin: 0;
 }
+
 </style>
 
 <style>

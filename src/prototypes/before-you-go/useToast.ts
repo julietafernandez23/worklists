@@ -16,6 +16,8 @@ export interface Toast {
   dismissable?: boolean
   /** Stay until dismiss, link click, or action — no auto-timeout. */
   persistent?: boolean
+  /** Success message: `bottom` anchors above the safe area (desktop). */
+  placement?: 'top' | 'bottom'
 }
 
 const TOAST_MS = 9000

@@ -74,7 +74,10 @@ const isSnackbar = computed(() => current.value?.variant === 'snackbar')
         v-else-if="current"
         :key="current.id"
         class="prototype-toast"
-        :class="{ 'prototype-toast--mobile': isMobile }"
+        :class="{
+          'prototype-toast--mobile': isMobile,
+          'prototype-toast--bottom': !isMobile && current.placement === 'bottom',
+        }"
         :type="current.type"
         role="status"
       >
@@ -226,6 +229,16 @@ const isSnackbar = computed(() => current.value?.variant === 'snackbar')
   width: calc(100vw - 40px);
   max-width: 360px;
   transform: translateX(-50%);
+}
+
+.prototype-toast--bottom {
+  top: auto;
+  right: var(--spacing-100, 16px);
+  bottom: calc(24px + env(safe-area-inset-bottom, 0px));
+  left: var(--spacing-100, 16px);
+  width: auto;
+  max-width: min(360px, calc(100vw - 32px));
+  margin-inline: auto;
 }
 
 .prototype-toast__inner {

@@ -347,6 +347,8 @@ function onVeExitChooseSave() {
       to: `${SAVED_PATH}?collection=${collection.id}`,
     },
     persistent: true,
+    placement:
+      explorations.veExitEditLater === 'choose-save-bottom-sheet' ? 'bottom' : undefined,
   })
 }
 
