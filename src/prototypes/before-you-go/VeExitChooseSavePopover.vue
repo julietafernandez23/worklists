@@ -3,7 +3,10 @@ import { computed, ref } from 'vue'
 
 import { useSaveTriggerPopoverAnchor } from './useSaveTriggerAnchor'
 import { RouterLink } from 'vue-router'
-import { CdxButton, CdxPopover } from '@wikimedia/codex'
+import { CdxButton, CdxIcon, CdxPopover } from '@wikimedia/codex'
+import { cdxIconBookmarkOutline } from '@wikimedia/codex-icons'
+
+import { globalSkin } from '@/theme'
 
 import { SAVED_PATH } from './useCollections'
 
@@ -12,8 +15,8 @@ const open = defineModel<boolean>('open', { required: true })
 const props = defineProps<{
   collectionId: string
   collectionName: string
-  /** Mobile (Minerva): Codex bottom sheet instead of a floating popover. */
-  sheet?: boolean
+  /** Codex `use-bottom-sheet`: `responsive` on mobile only, `always` on every viewport. */
+  useBottomSheet?: 'never' | 'responsive' | 'always'
 }>()
 
 const emit = defineEmits<{ save: [] }>()
@@ -22,7 +25,15 @@ const fallbackAnchor = ref<HTMLElement | null>(null)
 const anchor = useSaveTriggerPopoverAnchor(open, fallbackAnchor)
 const collectionTo = computed(() => `${SAVED_PATH}?collection=${props.collectionId}`)
 
-const bottomSheet = computed(() => (props.sheet ? 'responsive' : 'never') as 'responsive' | 'never')
+const bottomSheetMode = computed(
+  () => props.useBottomSheet ?? ('never' as const),
+)
+
+const showSheetHeaderIcon = computed(() => {
+  if (bottomSheetMode.value === 'always') return true
+  if (bottomSheetMode.value === 'responsive') return globalSkin.value === 'mobile'
+  return false
+})
 
 function onSave() {
   emit('save')
@@ -41,11 +52,16 @@ function onNotNow() {
       v-model:open="open"
       :anchor="anchor"
       class="ve-exit-choose-save-popover"
-      :use-bottom-sheet="bottomSheet"
+      :use-bottom-sheet="bottomSheetMode"
       hide-backdrop
       placement="bottom-end"
     >
       <template #header>
+        <CdxIcon
+          v-if="showSheetHeaderIcon"
+          class="cdx-popover__header__icon ve-exit-choose-save-popover__header-icon"
+          :icon="cdxIconBookmarkOutline"
+        />
         <p class="cdx-popover__header__title ve-exit-choose-save-popover__title">
           Want to edit this article later?
         </p>
@@ -99,6 +115,11 @@ function onNotNow() {
 .ve-exit-choose-save-popover__title {
   flex: 1;
   margin: 0;
+}
+
+.ve-exit-choose-save-popover__header-icon {
+  flex-shrink: 0;
+  color: var(--color-base, #202122);
 }
 
 .ve-exit-choose-save-popover__link {

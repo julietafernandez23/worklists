@@ -86,6 +86,14 @@ function resetArticleBookmarkChrome(title: string) {
 const article = computed(() => normalizeTitle(String(route.query.title || startArticle.value)))
 const saved = computed(() => isSaved(article.value))
 
+const veExitChooseSaveBottomSheet = computed((): 'never' | 'responsive' | 'always' => {
+  if (explorations.veExitEditLater === 'choose-save-bottom-sheet') return 'always'
+  if (explorations.veExitEditLater === 'choose-save-popover' && globalSkin.value === 'mobile') {
+    return 'responsive'
+  }
+  return 'never'
+})
+
 /** Each navigation to the article page starts with an outline bookmark. */
 watch(
   () => {
@@ -275,7 +283,7 @@ async function onVeExitWithoutEdits() {
   popoverOpen.value = false
   dismiss()
 
-  if (mode === 'choose-save-popover') {
+  if (mode === 'choose-save-popover' || mode === 'choose-save-bottom-sheet') {
     const collection = ensureEditLaterCollection()
     veExitCollectionId.value = collection.id
     veExitCollectionName.value = collection.name
@@ -491,7 +499,7 @@ function onCollectionCreated(collection: Collection) {
         v-model:open="veExitChooseSaveOpen"
         :collection-id="veExitCollectionId"
         :collection-name="veExitCollectionName"
-        :sheet="globalSkin === 'mobile'"
+        :use-bottom-sheet="veExitChooseSaveBottomSheet"
         @save="onVeExitChooseSave"
       />
       <VeExitInviteCollectionPopover

@@ -393,6 +393,7 @@ function readExplorations(): BeforeYouGoExplorations {
       mode === 'toast' ||
       mode === 'popover' ||
       mode === 'choose-save-popover' ||
+      mode === 'choose-save-bottom-sheet' ||
       mode === 'invite-collection-ui' ||
       mode === 'off'
     ) {

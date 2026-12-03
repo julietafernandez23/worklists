@@ -6,6 +6,7 @@ export type VeExitEditLaterMode =
   | 'toast'
   | 'popover'
   | 'choose-save-popover'
+  | 'choose-save-bottom-sheet'
   | 'invite-collection-ui'
   | 'off'
 
@@ -36,6 +37,11 @@ export const VE_EXIT_EDIT_LATER_OPTIONS = [
     value: 'choose-save-popover' as const,
     label: 'Choose to save (popover)',
     hint: 'On close without publishing: popover to save to Edit later or dismiss.',
+  },
+  {
+    value: 'choose-save-bottom-sheet' as const,
+    label: 'Choose to save (bottom sheet)',
+    hint: 'On close without publishing: bottom sheet (all viewports) to save to Edit later or dismiss.',
   },
   {
     value: 'invite-collection-ui' as const,
