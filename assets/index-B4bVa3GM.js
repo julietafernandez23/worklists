@@ -1,0 +1,1 @@
+import{d as r,u as a,q as n,s as u,o as c,i}from"./index-CW6UyO02.js";import{S as m}from"./useCollections-DDcVo4yt.js";const d=r({__name:"index",setup(p){const t=a(),o=n();return u(()=>{const{title:s,...e}=t.query;o.replace({path:m,query:{...e,from:"milestone-email"}})}),(s,e)=>(c(),i("span"))}});export{d as default};
