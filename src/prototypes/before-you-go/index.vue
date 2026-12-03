@@ -1,8 +1,9 @@
 <script setup lang="ts">
 definePage({
   meta: {
-    title: 'Before you go',
-    description: 'Display editing information in your personal collections',
+    title: 'Save prompt when leaving VE',
+    description:
+      'Prompt for saving article to a collection when exiting VisualEditor without making any changes',
     platform: 'web',
   },
 })
