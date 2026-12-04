@@ -67,7 +67,7 @@ function onNotNow() {
       </template>
 
       <p class="ve-exit-choose-save-popover__body">
-        Save this article to an
+        Add this article to an
         "<RouterLink class="ve-exit-choose-save-popover__link" :to="collectionTo">{{
           collectionName
         }}</RouterLink>"
@@ -83,7 +83,7 @@ function onNotNow() {
             @click="onSave"
           >
             <CdxIcon :icon="cdxIconBookmark" />
-            Save article
+            Add article
           </CdxButton>
           <CdxButton class="cdx-popover__footer__default-action" @click="onNotNow">
             Not now
