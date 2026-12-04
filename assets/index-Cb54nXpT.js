@@ -1,1 +1,0 @@
-import{d as o,u as r,q as t,o as s,i as a}from"./index-CW6UyO02.js";import{S as n}from"./useCollections-DDcVo4yt.js";const d=o({__name:"index",setup(u){const e=r();return t().replace({path:n,query:e.query}),(p,_)=>(s(),a("span"))}});export{d as default};
