@@ -19,7 +19,7 @@ export interface BeforeYouGoExplorations {
 }
 
 export const DEFAULT_EXPLORATIONS: BeforeYouGoExplorations = {
-  veExitEditLater: 'toast',
+  veExitEditLater: 'choose-save-bottom-sheet',
 }
 
 export const VE_EXIT_EDIT_LATER_OPTIONS = [
